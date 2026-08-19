@@ -107,7 +107,7 @@ import { deleteFolder, folderPath, migrateLegacyOrganization, normalizeTags, typ
 import { normalizePreferences } from "../features/settings/preferences";
 import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, expireTrash, hydrateBundleState, permanentDelete, persistBundleState, restoreBundle } from "../features/counters/bundle";
 import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel } from "../features/settings/sync";
-import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
+import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 import { activityStorageKeys, cleanFolderPath, folderAncestors, folderParent, storageRecoveryMessage, unavailableStorage } from "./countersPagePolicies";
 
 export function CountersPage({ theme, onThemeChange, navigateTo = (target) => window.location.assign(target), shutdownTimeoutMs = 5000, shutdownStorage = localStorage }) {
@@ -1016,28 +1016,29 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       selected.includeCustomization,
       selected.localOnly,
     );
-    if (!result || result.id !== share.id || result.operationId !== operationId) throw new Error("The copy acceptance response did not match this request.");
-    const destinationId = result?.destinationId || stored?.destinationId;
+    const response = normalizeCopyAcceptanceResponse(result);
+    if (response.id !== share.id || response.operationId !== operationId) throw new Error("The copy acceptance response did not match this request.");
+    const destinationId = response.destinationId || stored?.destinationId;
     if (!destinationId) throw new Error("The copy acceptance did not return a destination.");
-    if (!selected.localOnly && result.state === "Accepted") {
+    if (!selected.localOnly && response.state === "Accepted") {
       const refreshed = await authoritativeCopyRefresh.current?.();
       if (!refreshed) throw new Error("The accepted copy could not be reconciled yet. Retry when online.");
       await copySharing.reloadShares();
       clearCopyAcceptanceJournal(localStorage);
       return;
     }
-    if (selected.localOnly && result.state === "Accepted") {
+    if (selected.localOnly && response.state === "Accepted") {
       const existing = hydrateBundleState(localStorage, { active: counters, retained: trash, scripts, customizations: superSettings.counterCustomizations || {} });
       if (!existing.active.some((item) => String(item.id) === destinationId)) throw new Error("The accepted local copy is missing from this device.");
       clearCopyAcceptanceJournal(localStorage);
       return;
     }
-    if (result.state !== "Pending" || result.mode !== "local") throw new Error("The copy acceptance response is not a recoverable Local delivery.");
-    const copyBundle = buildLocalCopyBundle(result, { ...journal, destinationId });
+    if (response.state !== "Pending" || response.mode !== "local") throw new Error("The copy acceptance response is not a recoverable Local delivery.");
+    const copyBundle = buildLocalCopyBundle(response, { ...journal, destinationId });
     const latestBundle = hydrateBundleState(localStorage, { active: counters, retained: trash, scripts, customizations: superSettings.counterCustomizations || {} });
     const nextBundle = commitLocalCopyAtomically(localStorage, latestBundle, copyBundle, { ...journal, destinationId });
     setCounters(nextBundle.active); setScripts(nextBundle.scripts); setSuperSettings((current) => ({ ...current, counterCustomizations: nextBundle.customizations }));
-    await copySharing.finalizeLocalCounter(share.id, operationId, destinationId, result.deliveryToken);
+    await copySharing.finalizeLocalCounter(share.id, operationId, destinationId, response.deliveryToken);
     clearCopyAcceptanceJournal(localStorage);
   };
   const denyCounterCopy = (share) => copySharing.declineCounter(share.id);

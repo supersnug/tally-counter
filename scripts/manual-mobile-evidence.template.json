@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "purpose": "post-PR-manual-acceptance",
+  "status": "template",
+  "testUrl": "https://<release-host>/counters",
+  "executionDate": "YYYY-MM-DD",
+  "platforms": [
+    {
+      "platform": "android-chrome",
+      "source": "physical-device",
+      "device": "<exact device model>",
+      "osVersion": "<exact Android version>",
+      "browserVersion": "<exact Chrome version>",
+      "journeys": { "workspace": "pass", "persistence": "pass", "clipboard": "pass", "theme": "pass", "focus": "pass", "recovery": "pass" },
+      "artifacts": ["<screenshot-or-recording-path-or-url>"]
+    },
+    {
+      "platform": "ios-safari",
+      "source": "physical-device",
+      "device": "<exact device model>",
+      "osVersion": "<exact iOS version>",
+      "browserVersion": "<exact Safari version>",
+      "journeys": { "workspace": "pass", "persistence": "pass", "clipboard": "pass", "theme": "pass", "focus": "pass", "recovery": "pass" },
+      "artifacts": ["<screenshot-or-recording-path-or-url>"]
+    }
+  ],
+  "overallPass": false,
+  "notes": "Replace every placeholder with observed, non-secret evidence. Do not record credentials."
+}

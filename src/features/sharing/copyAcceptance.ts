@@ -31,9 +31,25 @@ export type CopyAcceptanceJournal = {
   includeCustomization: boolean;
   stage: "claimed" | "persisted" | "finalizing";
 };
+export type CopyAcceptanceResponse = AnyRecord & {
+  id: string;
+  state: "Pending" | "Accepted";
+  operationId: string;
+  destinationId: string;
+  mode: "local" | "non_local";
+};
 const isUuid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const JOURNAL_KEYS = ["version", "requestId", "operationId", "destinationId", "localOnly", "includeScript", "includeCustomization", "stage"];
 const isDecimalId = (value: unknown) => typeof value === "string" && /^[1-9][0-9]*$/.test(value);
+
+/** Validate the canonical public RPC response once, at the client boundary. */
+export function normalizeCopyAcceptanceResponse(value: AnyRecord): CopyAcceptanceResponse {
+  if (!value || typeof value !== "object") throw new Error("The copy acceptance response was malformed.");
+  if (!isDecimalId(value.id) || !isUuid(value.operationId) || !isUuid(value.destinationId) || !["Pending", "Accepted"].includes(value.state) || !["local", "non_local"].includes(value.mode)) {
+    throw new Error("The copy acceptance response was malformed.");
+  }
+  return value as CopyAcceptanceResponse;
+}
 
 export function readCopyAcceptanceJournal(storage: Storage, requestId?: string): CopyAcceptanceJournal | null {
   try {
@@ -54,14 +70,15 @@ export function clearCopyAcceptanceJournal(storage: Storage) {
 }
 
 export function buildLocalCopyBundle(delivery: AnyRecord, journal: CopyAcceptanceJournal) {
-  if (!delivery || typeof delivery !== "object" || delivery.state !== "Pending" || delivery.mode !== "local" || delivery.operationId !== journal.operationId || delivery.destinationId !== journal.destinationId || typeof delivery.offeredScript !== "boolean" || typeof delivery.offeredCustomization !== "boolean" || (journal.includeScript && delivery.offeredScript !== true) || (journal.includeCustomization && delivery.offeredCustomization !== true) || !delivery.counter) throw new Error("The counter copy delivery is malformed or does not match the bound operation.");
+  const response = normalizeCopyAcceptanceResponse(delivery);
+  if (response.state !== "Pending" || response.mode !== "local" || response.operationId !== journal.operationId || response.destinationId !== journal.destinationId || typeof response.offeredScript !== "boolean" || typeof response.offeredCustomization !== "boolean" || (journal.includeScript && response.offeredScript !== true) || (journal.includeCustomization && response.offeredCustomization !== true) || !response.counter) throw new Error("The counter copy delivery is malformed or does not match the bound operation.");
   const allowedCounterKeys = ["name", "value", "start", "plusStep", "minusStep", "goals", "goalDirection", "min", "max", "color"];
-  if (Object.keys(delivery.counter).some((key) => !allowedCounterKeys.includes(key)) || typeof delivery.counter.name !== "string" || !Number.isFinite(delivery.counter.value) || !Number.isFinite(delivery.counter.start) || !Number.isFinite(delivery.counter.plusStep) || !Number.isFinite(delivery.counter.minusStep) || !Array.isArray(delivery.counter.goals) || delivery.counter.goals.some((goal: unknown) => typeof goal !== "number" || !Number.isFinite(goal)) || !["more", "less"].includes(delivery.counter.goalDirection) || typeof delivery.counter.color !== "string" || (delivery.counter.min != null && (typeof delivery.counter.min !== "number" || !Number.isFinite(delivery.counter.min))) || (delivery.counter.max != null && (typeof delivery.counter.max !== "number" || !Number.isFinite(delivery.counter.max)))) throw new Error("The delivered counter is malformed.");
-  if (journal.includeScript && (!delivery.script || typeof delivery.script.source !== "string" || !["tallyscript", "javascript"].includes(delivery.script.language))) throw new Error("The delivered script is malformed.");
-  if (journal.includeCustomization && (!delivery.customization || typeof delivery.customization !== "object" || Array.isArray(delivery.customization))) throw new Error("The delivered customization is malformed.");
-  const counter = sanitize({ ...delivery.counter, id: journal.destinationId, localOnly: true });
-  const script = journal.includeScript && delivery.script ? { source: delivery.script.source, language: delivery.script.language, enabled: false } : undefined;
-  const customization = journal.includeCustomization && delivery.customization ? delivery.customization : undefined;
+  if (Object.keys(response.counter).some((key) => !allowedCounterKeys.includes(key)) || typeof response.counter.name !== "string" || !Number.isFinite(response.counter.value) || !Number.isFinite(response.counter.start) || !Number.isFinite(response.counter.plusStep) || !Number.isFinite(response.counter.minusStep) || !Array.isArray(response.counter.goals) || response.counter.goals.some((goal: unknown) => typeof goal !== "number" || !Number.isFinite(goal)) || !["more", "less"].includes(response.counter.goalDirection) || typeof response.counter.color !== "string" || (response.counter.min != null && (typeof response.counter.min !== "number" || !Number.isFinite(response.counter.min))) || (response.counter.max != null && (typeof response.counter.max !== "number" || !Number.isFinite(response.counter.max)))) throw new Error("The delivered counter is malformed.");
+  if (journal.includeScript && (!response.script || typeof response.script.source !== "string" || !["tallyscript", "javascript"].includes(response.script.language))) throw new Error("The delivered script is malformed.");
+  if (journal.includeCustomization && (!response.customization || typeof response.customization !== "object" || Array.isArray(response.customization))) throw new Error("The delivered customization is malformed.");
+  const counter = sanitize({ ...response.counter, id: journal.destinationId, localOnly: true });
+  const script = journal.includeScript && response.script ? { source: response.script.source, language: response.script.language, enabled: false } : undefined;
+  const customization = journal.includeCustomization && response.customization ? response.customization : undefined;
   return { counter, script, customization };
 }
 

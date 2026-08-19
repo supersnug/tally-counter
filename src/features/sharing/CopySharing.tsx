@@ -48,21 +48,26 @@ export function useCopySharing(session) {
     if (incomingResult.error || outgoingResult.error) { setError((incomingResult.error || outgoingResult.error).message); return; }
     const incomingRows = Array.isArray(incomingResult.data) ? incomingResult.data : [];
     const outgoingRows = Array.isArray(outgoingResult.data) ? outgoingResult.data : [];
+    const displayState = (value: unknown) => {
+      return ["Pending", "Accepted", "Declined", "Receiving disabled"].includes(String(value)) ? String(value) : "Pending";
+    };
     setShares([
       ...incomingRows.map((share) => ({
         ...share,
+        state: displayState(share.state),
         kind: "incoming",
         senderUsername: share.senderDisplay,
       })),
       ...outgoingRows.map((share) => ({
         ...share,
+        state: displayState(share.state),
         kind: "outgoing",
         recipientUsername: share.recipientDisplay,
-        accepted: share.state === "Accepted",
+        accepted: displayState(share.state) === "Accepted",
         response_reason:
-          share.state === "Receiving disabled"
+          displayState(share.state) === "Receiving disabled"
             ? "sharing_disabled"
-            : share.state === "Declined"
+            : displayState(share.state) === "Declined"
               ? "declined"
               : undefined,
       })),

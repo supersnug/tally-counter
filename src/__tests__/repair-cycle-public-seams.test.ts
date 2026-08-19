@@ -45,6 +45,7 @@ const journal = {
 };
 
 const delivery = {
+  id: "7",
   state: "Pending",
   mode: "local",
   operationId: journal.operationId,

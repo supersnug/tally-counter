@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CopySharePrompt, ShareCounterModal } from "../features/sharing/CopySharing";
-import { buildLocalCopyBundle, commitLocalCopyAtomically, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
+import { buildLocalCopyBundle, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 
 afterEach(cleanup);
 
@@ -163,19 +163,30 @@ describe("copy sharing prompts", () => {
 describe("copy acceptance persistence", () => {
   const storage = () => { const values = new Map<string, string>(); return { getItem: (key: string) => values.get(key) || null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) } as unknown as Storage; };
   const counter = { name: "Copied", value: 2, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47" };
+  it("accepts canonical pending Local and accepted non-local responses", () => {
+    expect(normalizeCopyAcceptanceResponse({ id: "123", state: "Pending", operationId: "11111111-1111-4111-8111-111111111111", destinationId: "22222222-2222-4222-8222-222222222222", mode: "local" })).toMatchObject({ id: "123", state: "Pending", mode: "local" });
+    expect(normalizeCopyAcceptanceResponse({ id: "123", state: "Accepted", operationId: "11111111-1111-4111-8111-111111111111", destinationId: "22222222-2222-4222-8222-222222222222", mode: "non_local" })).toMatchObject({ id: "123", state: "Accepted", mode: "non_local" });
+    expect(normalizeCopyAcceptanceResponse({ id: "123", state: "Accepted", operationId: "11111111-1111-4111-8111-111111111111", destinationId: "22222222-2222-4222-8222-222222222222", mode: "local" })).toMatchObject({ id: "123", state: "Accepted", mode: "local" });
+  });
+  it("rejects the legacy response shape instead of silently changing its meaning", () => {
+    expect(() => normalizeCopyAcceptanceResponse({ shareId: "123", state: "accepted", operationId: "11111111-1111-4111-8111-111111111111", destinationId: "22222222-2222-4222-8222-222222222222", mode: "local" })).toThrow(/malformed/i);
+  });
   it("journals choices without delivery secrets and stopped local bundle", () => {
     const target = storage();
     const journal = { version: 1 as const, requestId: "123", operationId: "11111111-1111-4111-8111-111111111111", destinationId: "22222222-2222-4222-8222-222222222222", localOnly: true, includeScript: true, includeCustomization: true, stage: "claimed" as const };
     writeCopyAcceptanceJournal(target, journal);
     expect(readCopyAcceptanceJournal(target, "123")).toEqual(journal);
-    const bundle = buildLocalCopyBundle({ state: "Pending", mode: "local", operationId: journal.operationId, destinationId: journal.destinationId, offeredScript: true, offeredCustomization: true, counter, script: { language: "javascript", source: "1", enabled: true }, customization: { x: 1 }, deliveryToken: "secret" }, journal);
+    const bundle = buildLocalCopyBundle({ id: "123", state: "Pending", mode: "local", operationId: journal.operationId, destinationId: journal.destinationId, offeredScript: true, offeredCustomization: true, counter, script: { language: "javascript", source: "1", enabled: true }, customization: { x: 1 }, deliveryToken: "secret" }, journal);
     expect(bundle.script?.enabled).toBe(false);
     expect(JSON.stringify(target)).not.toContain("secret");
   });
   it("atomically upserts one destination without altering retained bundles", () => {
     const target = storage();
-    const next = commitLocalCopyAtomically(target, { active: [], retained: [{ id: "retained" }], scripts: {}, customizations: {} }, buildLocalCopyBundle({ state: "Pending", mode: "local", operationId: "33333333-3333-4333-8333-333333333333", destinationId: "44444444-4444-4444-8444-444444444444", offeredScript: false, offeredCustomization: false, counter }, { version: 1, requestId: "r", operationId: "33333333-3333-4333-8333-333333333333", destinationId: "44444444-4444-4444-8444-444444444444", localOnly: true, includeScript: false, includeCustomization: false, stage: "claimed" }));
+    const delivery = buildLocalCopyBundle({ id: "123", state: "Pending", mode: "local", operationId: "33333333-3333-4333-8333-333333333333", destinationId: "44444444-4444-4444-8444-444444444444", offeredScript: false, offeredCustomization: false, counter }, { version: 1, requestId: "r", operationId: "33333333-3333-4333-8333-333333333333", destinationId: "44444444-4444-4444-8444-444444444444", localOnly: true, includeScript: false, includeCustomization: false, stage: "claimed" });
+    const next = commitLocalCopyAtomically(target, { active: [], retained: [{ id: "retained" }], scripts: {}, customizations: {} }, delivery);
+    const replay = commitLocalCopyAtomically(target, next, delivery);
     expect(next.active).toHaveLength(1);
+    expect(replay.active).toHaveLength(1);
     expect(next.retained).toEqual([{ id: "retained" }]);
   });
   it("quarantines journals with extra keys and accepts an offered-but-deselected section", async () => {

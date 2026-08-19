@@ -245,12 +245,12 @@ begin
       token := encode(extensions.gen_random_bytes(32), 'hex');
       update private.copy_acceptance_results set delivery_token_hash = encode(extensions.digest(token, 'sha256'), 'hex')
          where copy_acceptance_results.share_id = share_id;
-      return jsonb_build_object('state','pending','mode','local','shareId',share_id,
+      return jsonb_build_object('id',share_id::text,'state','Pending','mode','local',
         'operationId',operation_id,'destinationId',result.destination_id,'deliveryToken',token,
         'counter',share.counter_data,'script',case when include_script then jsonb_set(share.counter_script, '{enabled}', 'false'::jsonb, true) end,
          'customization',case when include_customization then share.counter_customization end);
     end if;
-     return jsonb_build_object('state',result.status,'mode',result.mode,'shareId',share_id,
+      return jsonb_build_object('id',share_id::text,'state',case when result.status = 'accepted' then 'Accepted' else 'Pending' end,'mode',result.mode,
       'operationId',result.operation_id,'destinationId',result.destination_id);
   end if;
   if share.accepted is not null then raise exception 'Counter copy is already resolved'; end if;
@@ -259,14 +259,14 @@ begin
     insert into private.copy_acceptance_results(share_id,operation_id,recipient_id,destination_id,mode,status,include_script,include_customization,delivery_token_hash)
        values (share_id,operation_id,uid,extensions.gen_random_uuid(),'local','claimed',include_script,include_customization,encode(extensions.digest(token, 'sha256'), 'hex'))
       returning * into result;
-     return jsonb_build_object('state','pending','mode','local','shareId',share_id,'operationId',operation_id,
+     return jsonb_build_object('id',share_id::text,'state','Pending','mode','local','operationId',operation_id,
       'destinationId',result.destination_id,'deliveryToken',token,'counter',share.counter_data,
        'script',case when include_script then jsonb_set(share.counter_script, '{enabled}', 'false'::jsonb, true) end,
         'customization',case when include_customization then share.counter_customization end);
   end if;
   perform public.accept_counter_copy(share_id, operation_id, include_script, include_customization, false);
   select * into result from private.copy_acceptance_results where copy_acceptance_results.share_id = share_id;
-  return jsonb_build_object('state','accepted','mode','non_local','shareId',share_id,
+  return jsonb_build_object('id',share_id::text,'state','Accepted','mode','non_local',
     'operationId',result.operation_id,'destinationId',result.destination_id);
 end;
 $$;
@@ -292,7 +292,7 @@ begin
     where copy_acceptance_results.share_id = share_id;
   update public.counter_shares set accepted = true, response_reason = null
     where id = share_id and recipient_id = uid and accepted is null;
-  return jsonb_build_object('state','accepted','mode','local','shareId',share_id,
+  return jsonb_build_object('id',share_id::text,'state','Accepted','mode','local',
     'operationId',operation_id,'destinationId',destination_id);
 end;
 $$;
