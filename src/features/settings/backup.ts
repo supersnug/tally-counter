@@ -18,7 +18,7 @@
  */
 import { sanitize, type AnyRecord } from "../counters/model";
 import { normalizePreferences } from "./preferences";
-import { normalizeIdentity } from "../counters/organization";
+import { normalizeIdentity, normalizeTags } from "../counters/organization";
 import { validateSuperCustomization, validateSuperItem } from "../tally-super/validator";
 
 export const BACKUP_FORMAT = "tally-backup";
@@ -33,7 +33,7 @@ const projectCounter = (raw: AnyRecord, strict = false) => {
   if (strict && (typeof raw.value !== "number" || typeof raw.start !== "number" || typeof raw.plusStep !== "number" || typeof raw.minusStep !== "number" || (raw.min != null && typeof raw.min !== "number") || (raw.max != null && typeof raw.max !== "number") || (raw.localOnly != null && typeof raw.localOnly !== "boolean") || (raw.folderId != null && typeof raw.folderId !== "string") || (raw.tags || []).some((tag: unknown) => typeof tag !== "string") || (typeof raw.id !== "string" && typeof raw.id !== "number"))) throw new Error("Counter record fields are invalid.");
   if (strict && Object.keys(raw).some((key) => !CORE_KEYS.has(key))) throw new Error("Counter contains unsupported fields.");
   const low = raw.min == null ? null : Number(raw.min); const high = raw.max == null ? null : Number(raw.max); const min = low == null || high == null ? low : Math.min(low, high); const max = low == null || high == null ? high : Math.max(low, high); const clamp = (value: number) => Math.max(min == null ? value : min, Math.min(max == null ? value : max, value));
-  return { id: raw.id, name: raw.name.trim(), value: clamp(Number(raw.value)), start: clamp(Number(raw.start)), plusStep: Math.abs(Number(raw.plusStep)) || 1, minusStep: Math.abs(Number(raw.minusStep)) || 1, goals: [...new Set(raw.goals.map(Number))], goalDirection: raw.goalDirection, min, max, color: raw.color, tags: Array.isArray(raw.tags) ? [...new Set(raw.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean))] : [], ...(raw.folderId != null ? { folderId: String(raw.folderId) } : {}), ...(raw.localOnly ? { localOnly: true } : {}) };
+  return { id: raw.id, name: raw.name.trim(), value: clamp(Number(raw.value)), start: clamp(Number(raw.start)), plusStep: Math.abs(Number(raw.plusStep)) || 1, minusStep: Math.abs(Number(raw.minusStep)) || 1, goals: [...new Set(raw.goals.map(Number))], goalDirection: raw.goalDirection, min, max, color: raw.color, tags: normalizeTags(raw.tags), ...(raw.folderId != null ? { folderId: String(raw.folderId) } : {}), ...(raw.localOnly ? { localOnly: true } : {}) };
 };
 const projectFolder = (raw: AnyRecord) => ({ id: raw.id, name: String(raw.name).trim(), parentId: raw.parentId == null ? null : raw.parentId });
 const projectScript = (raw: AnyRecord) => { if (typeof raw.source !== "string" || !["tallyscript", "javascript"].includes(raw.language)) throw new Error("Script record is invalid."); return { source: raw.source, language: raw.language, enabled: false }; };

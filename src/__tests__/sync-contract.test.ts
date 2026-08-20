@@ -17,7 +17,7 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, expect, it } from "vitest";
-import { acknowledgeJournal, appendJournal, buildEligibleUpload, commitConflictAtomically, deliverJournalEntry, eligibleWorkspace, eligibleWorkspaceDigest, eligibleWorkspacesDiffer, mergeEligible, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, splitEligibleRows, stampJournalEntry, statusLabel, validateCloudWorkspaceCandidate } from "../features/settings/sync";
+import { acknowledgeJournal, appendJournal, buildEligibleUpload, commitConflictAtomically, deliverJournalEntry, eligibleWorkspace, eligibleWorkspaceDigest, eligibleWorkspacesDiffer, mergeEligible, persistConflictIntent, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, splitEligibleRows, stampJournalEntry, statusLabel, validateCloudWorkspaceCandidate } from "../features/settings/sync";
 import { workspaceDigest } from "../features/settings/backupImport";
 
 const storage = () => {
@@ -152,6 +152,24 @@ describe("revision-aware eligible sync contract", () => {
     expect(resolveConflict(device, cloud, "device", 1, 2).state).toBe("stale");
     expect(resolveConflict(device, cloud, "cloud", 2, 2, { preferences: "device" }).workspace.preferences.density).toBe("compact");
     expect(resolveConflict(device, cloud, "merge", 2, 2).workspace.counters).toHaveLength(2);
+    expect(resolveConflict(device, cloud, "merge", 2, 2, { folders: "cloud" }).workspace.folders).toBe(cloud.folders);
+  });
+  it("remaps only the duplicated cloud counter's folder provenance", () => {
+    const device = { counters: [{ id: "same", value: 1, folderId: "folder" }], folders: [{ id: "folder", name: "Device", parentId: null }] };
+    const cloud = { counters: [{ id: "same", value: 2, folderId: "folder" }], folders: [{ id: "folder", name: "Cloud", parentId: null }] };
+    const merged = mergeEligible(device, cloud);
+    expect(merged.counters.find((counter: any) => counter.id === "same").folderId).toBe("folder");
+    expect(merged.counters.find((counter: any) => String(counter.id).includes("cloud")).folderId).toContain("cloud");
+  });
+  it("keeps device-local history partitions outside eligible cloud payloads", () => {
+    const workspace = eligibleWorkspace({ counters: [], trash: [], folders: [], preferences: {}, superSettings: { undoBranches: { local: true }, historyQuarantine: [{ bad: true }] }, scripts: {} });
+    expect(workspace).not.toHaveProperty("undoBranches");
+    expect(workspace).not.toHaveProperty("historyQuarantine");
+  });
+  it("records conflict intent durably before network delivery", () => {
+    const target = storage();
+    expect(() => persistConflictIntent(target, "operation", 4, "aggregate")).not.toThrow();
+    expect(JSON.parse(target.getItem("tally-sync-conflict-intent")!)).toMatchObject({ operationId: "operation", revision: 4, aggregate: "aggregate" });
   });
   it("commits browser first, skips CAS on browser failure, and fully rolls back on cloud failure/unknown", async () => {
     const target = storage(); target.setItem("aggregate", "old");

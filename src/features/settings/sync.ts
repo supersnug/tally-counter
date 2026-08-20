@@ -237,7 +237,7 @@ export function mergeEligible(device: any, cloud: any) {
   const scripts = { ...(device.scripts || {}) };
   const counterCustomizations = { ...(device.counterCustomizations || {}) };
   const counterIdMap = new Map<string, string>();
-  const cloudCounterIds = new Set((cloud.counters || []).map((counter) => String(counter.id)));
+  const cloudDuplicateIds = new Set<string>();
   for (const counter of cloud.counters || []) {
     const current = byId.get(String(counter.id));
     if (!current) {
@@ -250,8 +250,9 @@ export function mergeEligible(device: any, cloud: any) {
       const linkedDiffers = Object.values(linkedDevice).some(Boolean) || Object.values(linkedCloud).some(Boolean);
       if (JSON.stringify(current) !== JSON.stringify(counter) || (linkedDiffers && JSON.stringify(linkedDevice) !== JSON.stringify(linkedCloud))) {
       const id = `${counter.id}-cloud-${crypto.randomUUID()}`;
-      counters.push({ ...counter, id, name: `${counter.name} (cloud)` });
-      counterIdMap.set(String(counter.id), id);
+       counters.push({ ...counter, id, name: `${counter.name} (cloud)` });
+       counterIdMap.set(String(counter.id), id);
+       cloudDuplicateIds.add(id);
       if (cloud.scripts?.[String(counter.id)]) scripts[id] = cloud.scripts[String(counter.id)];
       if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[id] = cloud.counterCustomizations[String(counter.id)];
       } else {
@@ -272,7 +273,7 @@ export function mergeEligible(device: any, cloud: any) {
     }
   }
   const remappedCounters = counters.map((counter) => {
-    const isCloudCounter = cloudCounterIds.has(String(counter.id)) || [...counterIdMap.values()].includes(String(counter.id));
+    const isCloudCounter = cloudDuplicateIds.has(String(counter.id));
     const folderId = counter.folderId == null || !isCloudCounter ? counter.folderId : folderIdMap.get(String(counter.folderId)) || counter.folderId;
     return folderId === counter.folderId ? counter : { ...counter, folderId };
   });
@@ -288,12 +289,17 @@ export function mergeEligible(device: any, cloud: any) {
   return { ...device, ...cloud, counters: remappedCounters, folders: validateFolders(folders), workspace: { ...(cloud.workspace || device.workspace || {}), ...(workspaceItems.length ? { items: workspaceItems } : {}) }, scripts, counterCustomizations };
 }
 
-export function resolveConflict(device: any, cloud: any, choice: "device" | "cloud" | "merge", observedRevision: number, currentRevision: number, singleton: { preferences?: "device" | "cloud"; workspace?: "device" | "cloud" } = {}) {
+export function resolveConflict(device: any, cloud: any, choice: "device" | "cloud" | "merge", observedRevision: number, currentRevision: number, singleton: { preferences?: "device" | "cloud"; workspace?: "device" | "cloud"; folders?: "device" | "cloud" } = {}) {
   if (observedRevision !== currentRevision) return { state: "stale" as const };
   if (choice === "device") return { state: "ready" as const, workspace: { ...device, preferences: singleton.preferences === "cloud" ? cloud.preferences : device.preferences, workspace: singleton.workspace === "cloud" ? cloud.workspace : device.workspace } };
   if (choice === "cloud") return { state: "ready" as const, workspace: { ...cloud, preferences: singleton.preferences === "device" ? device.preferences : cloud.preferences, workspace: singleton.workspace === "device" ? device.workspace : cloud.workspace } };
   const merged = mergeEligible(device, cloud);
-  return { state: "ready" as const, workspace: { ...merged, preferences: singleton.preferences === "cloud" ? cloud.preferences : device.preferences, workspace: singleton.workspace === "cloud" ? cloud.workspace : device.workspace } };
+  const folders = singleton.folders === "cloud" ? cloud.folders : device.folders;
+  return { state: "ready" as const, workspace: { ...merged, folders, preferences: singleton.preferences === "cloud" ? cloud.preferences : device.preferences, workspace: singleton.workspace === "cloud" ? cloud.workspace : device.workspace } };
+}
+
+export function persistConflictIntent(storage: Storage, operationId: string, revision: number, aggregate: string) {
+  return storage.setItem("tally-sync-conflict-intent", JSON.stringify({ operationId, revision, aggregate, createdAt: Date.now() }));
 }
 
 export async function commitConflictAtomically(storage: Storage, aggregateKey: string, previous: string, candidate: string, rpc: () => Promise<{ data?: unknown; error?: unknown }>, sections: { key: string; previous: string | null; candidate: string }[] = []) {

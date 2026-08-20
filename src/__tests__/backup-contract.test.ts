@@ -33,6 +33,17 @@ describe("versioned backup contracts", () => {
     expect(() => validateBackup({ ...backup, version: 99 }, "counters")).toThrow(/version/i);
     expect(() => validateBackup(backup, "all")).toThrow(/scope/i);
   });
+  it("normalizes imported tags case-insensitively while keeping first spelling", () => {
+    const backup = createBackup({ ...input, counters: [{ ...input.counters[0], tags: [" Ideas ", "ideas", "Work"] }] }, "counters", { selectedIds: [1] });
+    expect(backup.sections.counters[0].tags).toEqual(["Ideas", "Work"]);
+    expect(validateBackup(backup, "counters").sections.counters[0].tags).toEqual(["Ideas", "Work"]);
+  });
+  it("keeps device-local history partitions outside every backup scope", () => {
+    const backup = createBackup({ ...input, history: [{ id: "local" }], undoBranches: { local: true }, historyQuarantine: [{ bad: true }] }, "all");
+    expect(backup.sections.history).toBeUndefined();
+    expect(backup.sections.undoBranches).toBeUndefined();
+    expect(backup.sections.historyQuarantine).toBeUndefined();
+  });
   it("round-trips an explicit dark theme in All Tally Data", () => {
     const backup = createBackup({ ...input, preferences: { ...input.preferences, theme: "dark" } }, "all");
     expect(backup.sections.preferences.theme).toBe("dark");

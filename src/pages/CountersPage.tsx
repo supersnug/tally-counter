@@ -107,7 +107,7 @@ import { appendEligibleSyncJournal, commitImportPlan, commitStorageAtomically, c
 import { deleteFolder, folderPath, migrateLegacyOrganization, normalizeTags, type Folder as FolderRecord, validateFolders } from "../features/counters/organization";
 import { normalizePreferences } from "../features/settings/preferences";
 import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, expireTrash, hydrateBundleState, permanentDelete, persistBundleState, restoreBundle } from "../features/counters/bundle";
-import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel, syncStatusCopy, validateCloudWorkspaceCandidate, workspaceFromCloudRecord } from "../features/settings/sync";
+import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, persistConflictIntent, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel, syncStatusCopy, validateCloudWorkspaceCandidate, workspaceFromCloudRecord } from "../features/settings/sync";
 import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } from "./countersPagePolicies";
 import { counterSaveTransitions } from "./countersPageWorkflows";
@@ -575,14 +575,14 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     try {
       const saved = JSON.parse(readRaw(localStorage, "tally-sync-conflict-intent") || "null");
       conflictOperationId = saved?.operationId || crypto.randomUUID();
-      localStorage.setItem("tally-sync-conflict-intent", JSON.stringify({ operationId: conflictOperationId, revision: syncConflict.observedRevision || syncRevision.current, aggregate: nextAggregate, createdAt: Date.now() }));
-    } catch { conflictOperationId = crypto.randomUUID(); }
+      persistConflictIntent(localStorage, conflictOperationId, syncConflict.observedRevision || syncRevision.current, nextAggregate);
+    } catch { setSyncStatus(statusLabel("Error")); return; }
     const result = await commitConflictAtomically(localStorage, BUNDLE_STORAGE_KEY, previous, nextAggregate, async () => {
        const upload = buildEligibleUpload({ counters: nextCounters, trash: nextTrash, folders: candidate.folders || folders, preferences: candidate.preferences || preferences, superSettings: { ...superSettings, uiCustomizations: nextWorkspace, counterCustomizations: nextCustomizations as AnyRecord }, scripts: nextScripts as AnyRecord });
       return supabase.rpc("update_user_data_revision", { expected_revision: syncConflict.observedRevision || syncRevision.current, operation_id: conflictOperationId, ...upload });
     }, workspaceWrites);
     if (result.state !== "acknowledged") { setSyncStatus(result.state === "unknown" ? statusLabel("Saving", !navigator.onLine) : statusLabel("Error")); return; }
-    localStorage.removeItem("tally-sync-conflict-intent");
+     guardedRemove(localStorage, "tally-sync-conflict-intent", readRaw(localStorage, "tally-sync-conflict-intent"));
     setCounters(nextCounters); setTrash(nextTrash); setFolders(validateFolders(candidate.folders || folders));
     if (candidate.preferences) setPreferences((current) => ({ ...current, ...candidate.preferences }));
     if (nextWorkspace) setSuperSettings((current) => ({ ...current, uiCustomizations: nextWorkspace, counterCustomizations: nextCustomizations }));
