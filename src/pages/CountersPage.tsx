@@ -1067,7 +1067,6 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     setTrash((items) => items.map((item) => item.id === id ? { ...result.counter, deletedAt: item.deletedAt } : item));
     const transition = { ...result.transition, name: counter.name, retained: true };
     setHistory((log) => appendActivityEntry(log, transition));
-    setSessionLedger((ledger) => [...ledger, transition]);
   };
   const removeSuperItem = (id) =>
     setSuperSettings((current) => ({
@@ -1611,11 +1610,13 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
               <button
                 className="save trash-confirm-delete"
                 onClick={() => {
-                  setCounters((items) =>
-                    items.filter(
-                      (item) => item.id !== pendingPermanentDelete.id,
-                    ),
-                  );
+                  const id = String(pendingPermanentDelete.id);
+                  commitBundleState({
+                    active: counters.filter((item) => String(item.id) !== id),
+                    retained: trash,
+                    scripts: Object.fromEntries(Object.entries(scripts).filter(([key]) => key !== id)),
+                    customizations: Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([key]) => key !== id)),
+                  });
                   setPendingPermanentDelete(null);
                 }}
               >

@@ -190,4 +190,26 @@ describe("revision-aware eligible sync contract", () => {
     expect(Object.values(result.scripts)).toEqual(expect.arrayContaining([{ source: "device" }, { source: "cloud" }]));
     expect(Object.values(result.counterCustomizations)).toEqual(expect.arrayContaining([{ color: "red" }, { color: "blue" }, { color: "green" }]));
   });
+  it("rewrites linked counter and folder references after divergent merge renames", () => {
+    const result = mergeEligible(
+      {
+        counters: [{ id: "counter", name: "device", folderId: "folder" }],
+        folders: [{ id: "folder", name: "Device folder", parentId: null }],
+        workspace: { items: [{ id: "device-item", type: "counter", counterId: "counter", folderId: "folder" }] },
+        scripts: {},
+        counterCustomizations: {},
+      },
+      {
+        counters: [{ id: "counter", name: "cloud", folderId: "folder" }],
+        folders: [{ id: "folder", name: "Cloud folder", parentId: null }],
+        workspace: { items: [{ id: "cloud-item", type: "counter", counterId: "counter", folderId: "folder" }] },
+        scripts: {},
+        counterCustomizations: {},
+      },
+    );
+    const cloudCounter = result.counters.find((counter) => counter.name === "cloud (cloud)");
+    const cloudFolder = result.folders.find((folder) => folder.name === "Cloud folder (cloud)");
+    expect(cloudCounter?.folderId).toBe(cloudFolder?.id);
+    expect(result.workspace.items).toContainEqual(expect.objectContaining({ id: "cloud-item", counterId: cloudCounter?.id, folderId: cloudFolder?.id }));
+  });
 });

@@ -19,9 +19,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, Trash2, X } from "lucide-react";
 import { REMOVED_SUPER_TYPES, getGoals } from "../counters/model";
-import { isComplete } from "../counters/CounterCard";
 import { validateSuperCustomization, validateSuperItems } from "./validator";
 import { SettingToggle } from "../../shared/components/SettingToggle";
+import { calculateSessionStats } from "../stats/sessionLedger";
 
 const SUPER_ZONES = [
   ["workspace", "Counters page"],
@@ -76,32 +76,23 @@ const SUPER_TOOLBOX = [
   },
 ];
 
-function SuperElement({ item, counters = [], history = [], preview = false }) {
+function SuperElement({ item, counters = [], history = [], baselines = {}, preview = false }) {
   const elementColor =
     item.color === "#24231f" ? "var(--super-text)" : item.color;
   const statMatch = item.type?.match(/^stat-(\d+)/);
   if (statMatch) {
-    const index = Number(statMatch[1]),
-      net = history.reduce((sum, entry) => sum + entry.to - entry.from, 0),
-      distance = history.reduce(
-        (sum, entry) => sum + Math.abs(entry.to - entry.from),
-        0,
-      );
-    const counts = history.reduce<Record<string, number>>(
-        (map, entry) => ({ ...map, [entry.name]: (map[entry.name] || 0) + 1 }),
-        {},
-      ),
-      mostActive = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const index = Number(statMatch[1]);
+    const stats = calculateSessionStats(history, counters, baselines);
     const values = [
-      history.length,
-      net,
-      distance,
-      mostActive || "—",
-      counters.length,
-      counters.filter(isComplete).length,
-      history.filter((entry) => entry.kind === "increment").length,
-      history.filter((entry) => entry.kind === "decrement").length,
-      history.filter((entry) => entry.kind === "reset").length,
+      stats.actions,
+      stats.net,
+      stats.distance,
+      stats.mostActiveId ? counters.find((counter) => String(counter.id) === stats.mostActiveId)?.name || "—" : "—",
+      stats.activeCounters,
+      stats.completedGoals,
+      stats.increments,
+      stats.decrements,
+      stats.resets,
     ];
     const samples = [24, "+12", 38, "Morning laps", 3, 2, 15, 7, 2];
     const value = preview ? samples[index] : values[index];
@@ -225,6 +216,7 @@ function TransformableSuperItem({
   zone,
   counters,
   history,
+  baselines = {},
   onUpdate,
   onRemove,
 }) {
@@ -373,6 +365,7 @@ export function SuperZoneContent({
   items = [],
   counters,
   history,
+  baselines = {},
   onRemove = null,
   onUpdate = null,
 }) {
@@ -411,7 +404,7 @@ export function SuperZoneContent({
               "--super-rotation": `${item.rotation || 0}deg`,
             }}
           >
-            <SuperElement item={item} counters={counters} history={history} />
+            <SuperElement item={item} counters={counters} history={history} baselines={baselines} />
           </div>
         ),
       )}

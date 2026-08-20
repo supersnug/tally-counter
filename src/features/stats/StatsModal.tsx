@@ -69,6 +69,7 @@ export function StatsModal({
           items={superItems}
           counters={counters}
           history={history}
+          baselines={resets}
         />
         <div className="stats-grid">
           {resettable(

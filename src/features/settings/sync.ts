@@ -185,6 +185,8 @@ export function mergeEligible(device: any, cloud: any) {
   const byId = new Map(counters.map((counter) => [String(counter.id), counter]));
   const scripts = { ...(device.scripts || {}) };
   const counterCustomizations = { ...(device.counterCustomizations || {}) };
+  const counterIdMap = new Map<string, string>();
+  const cloudCounterIds = new Set((cloud.counters || []).map((counter) => String(counter.id)));
   for (const counter of cloud.counters || []) {
     const current = byId.get(String(counter.id));
     if (!current) {
@@ -198,6 +200,7 @@ export function mergeEligible(device: any, cloud: any) {
       if (JSON.stringify(current) !== JSON.stringify(counter) || (linkedDiffers && JSON.stringify(linkedDevice) !== JSON.stringify(linkedCloud))) {
       const id = `${counter.id}-cloud-${crypto.randomUUID()}`;
       counters.push({ ...counter, id, name: `${counter.name} (cloud)` });
+      counterIdMap.set(String(counter.id), id);
       if (cloud.scripts?.[String(counter.id)]) scripts[id] = cloud.scripts[String(counter.id)];
       if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[id] = cloud.counterCustomizations[String(counter.id)];
       } else {
@@ -207,12 +210,31 @@ export function mergeEligible(device: any, cloud: any) {
     }
   }
   const folders = [...(device.folders || [])];
+  const folderIdMap = new Map<string, string>();
   for (const folder of cloud.folders || []) {
     const existing = folders.find((item) => item.id === folder.id);
     if (!existing) folders.push(folder);
-    else if (JSON.stringify(existing) !== JSON.stringify(folder)) folders.push({ ...folder, id: `${folder.id}-cloud-${crypto.randomUUID()}`, name: `${folder.name} (cloud)` });
+    else if (JSON.stringify(existing) !== JSON.stringify(folder)) {
+      const id = `${folder.id}-cloud-${crypto.randomUUID()}`;
+      folderIdMap.set(String(folder.id), id);
+      folders.push({ ...folder, id, name: `${folder.name} (cloud)` });
+    }
   }
-  return { ...device, ...cloud, counters, folders: validateFolders(folders), scripts, counterCustomizations };
+  const remappedCounters = counters.map((counter) => {
+    const isCloudCounter = cloudCounterIds.has(String(counter.id)) || [...counterIdMap.values()].includes(String(counter.id));
+    const folderId = counter.folderId == null || !isCloudCounter ? counter.folderId : folderIdMap.get(String(counter.folderId)) || counter.folderId;
+    return folderId === counter.folderId ? counter : { ...counter, folderId };
+  });
+  const remapWorkspaceItem = (item: any) => {
+      const counterId = item.counterId == null ? item.counterId : counterIdMap.get(String(item.counterId)) || item.counterId;
+      const folderId = item.folderId == null ? item.folderId : folderIdMap.get(String(item.folderId)) || item.folderId;
+      return counterId === item.counterId && folderId === item.folderId ? item : { ...item, ...(counterId == null ? {} : { counterId }), ...(folderId == null ? {} : { folderId }) };
+    };
+  const workspaceItems = [
+    ...(device.workspace?.items || []),
+    ...(cloud.workspace?.items || []).map(remapWorkspaceItem),
+  ].filter((item) => item && typeof item === "object");
+  return { ...device, ...cloud, counters: remappedCounters, folders: validateFolders(folders), workspace: { ...(cloud.workspace || device.workspace || {}), ...(workspaceItems.length ? { items: workspaceItems } : {}) }, scripts, counterCustomizations };
 }
 
 export function resolveConflict(device: any, cloud: any, choice: "device" | "cloud" | "merge", observedRevision: number, currentRevision: number, singleton: { preferences?: "device" | "cloud"; workspace?: "device" | "cloud" } = {}) {
