@@ -85,7 +85,7 @@ import { TrashModal } from "../features/trash/TrashModal";
 import { StatsModal } from "../features/stats/StatsModal";
 import { buildStatisticResetBaseline } from "../features/stats/sessionLedger";
 import { HistoryModal } from "../features/history/HistoryModal";
-import { deleteAllHistory, deleteHistoryForCounter } from "../features/history/historyActions";
+import { deleteAllHistory, deleteHistoryForCounter, relinkHistoryBundle } from "../features/history/historyActions";
 import { AppSettings } from "../features/settings/AppSettings";
 import {
   CopySharePrompt,
@@ -111,6 +111,7 @@ import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWo
 import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } from "./countersPagePolicies";
 import { counterSaveTransitions } from "./countersPageWorkflows";
+import { readPersistedActiveCounters } from "./countersPagePersistence";
 
 export function CountersPage({ theme, onThemeChange, navigateTo = (target) => window.location.assign(target), shutdownTimeoutMs = 5000, shutdownStorage = localStorage }) {
   const [startupRecovery] = useState(() => recoverStorageTransaction(window.localStorage));
@@ -119,14 +120,11 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
   const localStorage = storageReady ? window.localStorage : UNAVAILABLE_STORAGE;
   const [counters, setCounters] = useState(() => {
     try {
-      const bundle = JSON.parse(readRaw(localStorage, BUNDLE_STORAGE_KEY) || "null");
-      if (bundle?.version === 1 && Array.isArray(bundle.state?.active)) {
-        return bundle.state.active;
-      }
       const saved = readRecords(localStorage, "tally-counters");
-      return saved.some((counter) => counter.folder && !counter.folderId)
+      const legacy = saved.some((counter) => counter.folder && !counter.folderId)
         ? migrateLegacyOrganization(readRecords(localStorage, "tally-folders"), saved).counters
         : saved;
+      return readPersistedActiveCounters(localStorage, legacy, (key) => readRecords(localStorage, key), (key) => readRaw(localStorage, key));
     } catch {
       return [];
     }
@@ -561,11 +559,18 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       { key: "tally-scripts", previous: readRaw(localStorage, "tally-scripts"), candidate: JSON.stringify(nextScripts) },
     ];
     setSyncStatus(statusLabel("Saving"));
+    let conflictOperationId = "";
+    try {
+      const saved = JSON.parse(readRaw(localStorage, "tally-sync-conflict-intent") || "null");
+      conflictOperationId = saved?.operationId || crypto.randomUUID();
+      localStorage.setItem("tally-sync-conflict-intent", JSON.stringify({ operationId: conflictOperationId, revision: syncConflict.observedRevision || syncRevision.current, aggregate: nextAggregate, createdAt: Date.now() }));
+    } catch { conflictOperationId = crypto.randomUUID(); }
     const result = await commitConflictAtomically(localStorage, BUNDLE_STORAGE_KEY, previous, nextAggregate, async () => {
       const upload = buildEligibleUpload({ counters: nextCounters, trash: nextTrash, folders: candidate.folders || folders, preferences: candidate.preferences || preferences, superSettings: { ...superSettings, uiCustomizations: nextWorkspace, counterCustomizations: nextCustomizations }, scripts: nextScripts });
-      return supabase.rpc("update_user_data_revision", { expected_revision: syncConflict.observedRevision || syncRevision.current, operation_id: crypto.randomUUID(), ...upload });
+      return supabase.rpc("update_user_data_revision", { expected_revision: syncConflict.observedRevision || syncRevision.current, operation_id: conflictOperationId, ...upload });
     }, workspaceWrites);
     if (result.state !== "acknowledged") { setSyncStatus(result.state === "unknown" ? statusLabel("Saving", !navigator.onLine) : statusLabel("Error")); return; }
+    localStorage.removeItem("tally-sync-conflict-intent");
     setCounters(nextCounters); setTrash(nextTrash); setFolders(validateFolders(candidate.folders || folders));
     if (candidate.preferences) setPreferences((current) => ({ ...current, ...candidate.preferences }));
     if (nextWorkspace) setSuperSettings((current) => ({ ...current, uiCustomizations: nextWorkspace, counterCustomizations: nextCustomizations }));
@@ -991,6 +996,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     const nextCustomizations = { ...(superSettings.counterCustomizations || {}) };
     delete nextCustomizations[oldId];
     if (linkedCustomization) nextCustomizations[newId] = linkedCustomization;
+    if (newId !== oldId) setHistory((current) => relinkHistoryBundle(current, oldId, newId));
     commitBundleState({ active: [...counters, restoredCore], retained: trash.filter((item) => String(item.id) !== oldId), scripts: nextScripts, customizations: nextCustomizations });
   };
   const permanentlyDeleteTrashCounters = (deletedCounters) => {

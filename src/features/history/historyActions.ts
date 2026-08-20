@@ -32,3 +32,10 @@ export function deleteHistoryForCounter(history: AnyRecord[], redo: AnyRecord[],
 export function deleteAllHistory() {
   return { history: [] as AnyRecord[], redo: [] as AnyRecord[], branches: {} as AnyRecord };
 }
+
+/** Collision restores get a new identity, but their history remains factual. */
+export function relinkHistoryBundle(history: AnyRecord[], oldId: string, newId: string) {
+  return history.map((entry) => String(entry.bundleId || entry.id) === String(oldId)
+    ? { ...entry, bundleId: String(newId) }
+    : entry);
+}

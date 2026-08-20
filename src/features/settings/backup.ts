@@ -19,6 +19,7 @@
 import { sanitize, type AnyRecord } from "../counters/model";
 import { normalizePreferences } from "./preferences";
 import { normalizeIdentity } from "../counters/organization";
+import { validateSuperCustomization, validateSuperItem } from "../tally-super/validator";
 
 export const BACKUP_FORMAT = "tally-backup";
 export const BACKUP_VERSION = 1;
@@ -36,7 +37,20 @@ const projectCounter = (raw: AnyRecord, strict = false) => {
 };
 const projectFolder = (raw: AnyRecord) => ({ id: raw.id, name: String(raw.name).trim(), parentId: raw.parentId == null ? null : raw.parentId });
 const projectScript = (raw: AnyRecord) => { if (typeof raw.source !== "string" || !["tallyscript", "javascript"].includes(raw.language)) throw new Error("Script record is invalid."); return { source: raw.source, language: raw.language, enabled: false }; };
-const projectCustomization = (raw: unknown) => structuredClone(raw && typeof raw === "object" ? raw : {});
+const projectCustomization = (raw: unknown) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Customization record is invalid.");
+  const value = structuredClone(raw) as AnyRecord;
+  if (Object.prototype.hasOwnProperty.call(value, "items")) {
+    if (!Array.isArray(value.items)) throw new Error("Customization items are invalid.");
+    const seen = new Set<string>();
+    for (const item of value.items) {
+      const result = validateSuperItem(item);
+      if (!result.ok || seen.has(result.value.id)) throw new Error("Customization item is invalid.");
+      seen.add(result.value.id);
+    }
+  }
+  return validateSuperCustomization(value);
+};
 
 export function createBackup(input: AnyRecord, scope: BackupScope, options: AnyRecord = {}) {
   if (scope === "counters" && (!Array.isArray(options.selectedIds) || options.selectedIds.length === 0)) throw new Error("Select at least one active counter.");
@@ -146,7 +160,8 @@ export function validateBackup(raw: unknown, expectedScope?: BackupScope) {
        if (expiredRetainedIds.has(String(id))) { delete linked[id]; continue; }
        if (!ids.has(String(id))) throw new Error(`${name} references an unselected counter.`);
        if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error(`${name} record is invalid.`);
-       if (name === "Scripts" && (Object.keys(record).some((key) => !["source", "language", "enabled"].includes(key)) || !["tallyscript", "javascript"].includes((record as AnyRecord).language) || typeof (record as AnyRecord).enabled !== "boolean")) throw new Error("Script record fields are invalid.");
+        if (name === "Customization") linked[id] = projectCustomization(record);
+        if (name === "Scripts" && (Object.keys(record).some((key) => !["source", "language", "enabled"].includes(key)) || !["tallyscript", "javascript"].includes((record as AnyRecord).language) || typeof (record as AnyRecord).enabled !== "boolean")) throw new Error("Script record fields are invalid.");
        if (name === "Scripts") {
          if (typeof (record as AnyRecord).source !== "string") throw new Error("Script source is invalid.");
          linked[id] = { source: (record as AnyRecord).source, language: (record as AnyRecord).language, enabled: false };

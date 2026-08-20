@@ -43,5 +43,7 @@ export function validateSuperItems(raw: unknown): Record<string, any>[] {
 
 export function validateSuperCustomization(raw: unknown) {
   const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, any> : {};
-  return { ...value, items: validateSuperItems(value.items) };
+  return Object.prototype.hasOwnProperty.call(value, "items")
+    ? { ...value, items: validateSuperItems(value.items) }
+    : { ...value };
 }

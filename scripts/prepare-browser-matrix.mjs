@@ -112,8 +112,8 @@ for (const [brand, releases] of Object.entries(selected)) {
 }
 const previousEngines = path.join(os.homedir(), ".cache", "ms-playwright-previous");
 paths.TALLY_PREVIOUS_FIREFOX_PATH = executable(previousEngines, ["firefox"]);
-paths.TALLY_PREVIOUS_SAFARI_PATH = executable(previousEngines, ["MiniBrowser", "minibrowser", "WebKit"]);
-if (!paths.TALLY_PREVIOUS_FIREFOX_PATH || !paths.TALLY_PREVIOUS_SAFARI_PATH) throw new Error("Previous Firefox and WebKit browser evidence was not provisioned.");
+paths.TALLY_PREVIOUS_WEBKIT_PATH = executable(previousEngines, ["MiniBrowser", "minibrowser", "WebKit"]);
+if (!paths.TALLY_PREVIOUS_FIREFOX_PATH || !paths.TALLY_PREVIOUS_WEBKIT_PATH) throw new Error("Previous Firefox and WebKit browser evidence was not provisioned.");
 if (major(paths.TALLY_CHROME_CURRENT_VERSION) - major(paths.TALLY_CHROME_PREVIOUS_VERSION) !== 1 || major(paths.TALLY_EDGE_CURRENT_VERSION) - major(paths.TALLY_EDGE_PREVIOUS_VERSION) !== 1) throw new Error("Current and previous branded browser majors are not adjacent.");
 await mkdir(path.dirname(path.join(ROOT, ".temp", "browser-matrix.json")), { recursive: true });
 await writeFile(path.join(ROOT, ".temp", "browser-matrix.json"), JSON.stringify(paths, null, 2));

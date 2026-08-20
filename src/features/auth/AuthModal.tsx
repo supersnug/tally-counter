@@ -714,18 +714,10 @@ export function AuthModal({
           </>
         ) : <>
         <div className="account-setting-row">
-          <div>
-            <b>Anonymize shares</b>
-            <small>Recipients will see “A Tally user” instead of your username.</small>
-          </div>
-          <SettingToggle label="Anonymize shares" checked={sharingPreferences.anonymizeShares} onChange={(checked) => setSharingPreferences((current) => ({ ...current, anonymizeShares: checked }))} />
+           <SettingToggle label="Anonymize shares" description="Recipients will see “A Tally user” instead of your username." checked={sharingPreferences.anonymizeShares} onChange={(checked) => setSharingPreferences((current) => ({ ...current, anonymizeShares: checked }))} />
         </div>
         <div className="account-setting-row">
-          <div>
-            <b>Lock sending with a PIN</b>
-            <small>Require a 6-digit PIN whenever you send a counter copy.</small>
-          </div>
-          <SettingToggle label="Lock sending with a PIN" checked={sharingPreferences.copySharingPinEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingPinEnabled: checked }))} />
+           <SettingToggle label="Lock sending with a PIN" description="Require a 6-digit PIN whenever you send a counter copy." checked={sharingPreferences.copySharingPinEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingPinEnabled: checked }))} />
         </div>
         {sharingPreferences.copySharingPinEnabled && (
           <label className="account-pin-field">
@@ -747,21 +739,10 @@ export function AuthModal({
           </label>
         )}
         <div className="account-setting-row account-sharing-disable">
-          <div>
-            <b>Receive counter copies</b>
-            <small>
-              Turn this off to decline incoming copies. You can still send
-              copies to other users.
-            </small>
-          </div>
-          <SettingToggle label="Receive counter copies" checked={sharingPreferences.copySharingEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingEnabled: checked }))} />
+           <SettingToggle label="Receive counter copies" description="Turn this off to decline incoming copies. You can still send copies to other users." checked={sharingPreferences.copySharingEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingEnabled: checked }))} />
         </div>
         <div className="account-setting-row">
-          <div>
-            <b>Receive group invitations</b>
-            <small>Allow group owners to invite you to shared counters.</small>
-          </div>
-          <SettingToggle label="Receive group invitations" checked={sharingPreferences.receiveGroupInvites} onChange={(checked) => setSharingPreferences((current) => ({ ...current, receiveGroupInvites: checked }))} />
+           <SettingToggle label="Receive group invitations" description="Allow group owners to invite you to shared counters." checked={sharingPreferences.receiveGroupInvites} onChange={(checked) => setSharingPreferences((current) => ({ ...current, receiveGroupInvites: checked }))} />
         </div>
         {status && <div className="auth-status">{status}</div>}
         <div className="account-settings-actions">

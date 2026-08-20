@@ -65,6 +65,32 @@ export function eligibleWorkspace(input: { counters: PersistedCounter[]; trash: 
 }
 export const buildEligibleWorkspace = eligibleWorkspace;
 
+/** Validate a complete remote projection before any page state is changed. */
+export function validateCloudWorkspaceCandidate(data: any) {
+  if (!data || typeof data !== "object" || !Array.isArray(data.counters) || !Array.isArray(data.folders) || !data.preferences || typeof data.preferences !== "object" || Array.isArray(data.preferences)) throw new Error("Cloud workspace is malformed.");
+  const preferenceChoices: Record<string, unknown> = { density: ["compact", "comfortable", "spacious"], columns: ["auto", "2", "3", "4"], numberSize: ["small", "standard", "large"], theme: ["light", "dark"] };
+  for (const [key, choices] of Object.entries(preferenceChoices)) if (data.preferences[key] != null && !(choices as unknown[]).includes(data.preferences[key])) throw new Error("Cloud preferences are malformed.");
+  for (const key of ["showBounds", "animations", "trashEnabled", "syncTrash"]) if (data.preferences[key] != null && typeof data.preferences[key] !== "boolean") throw new Error("Cloud preferences are malformed.");
+  const counters = data.counters;
+  const ids = new Set<string>();
+  for (const counter of counters) {
+    if (!counter || typeof counter !== "object" || counter.id == null || typeof counter.name !== "string" || !counter.name.trim() || !Number.isFinite(Number(counter.value)) || !Number.isFinite(Number(counter.start)) || !Array.isArray(counter.goals)) throw new Error("Cloud counter record is malformed.");
+    const id = String(counter.id); if (ids.has(id)) throw new Error("Cloud workspace contains duplicate counter identities."); ids.add(id);
+  }
+  for (const folder of data.folders) if (!folder || typeof folder !== "object" || folder.id == null || typeof folder.name !== "string" || !folder.name.trim()) throw new Error("Cloud folder record is malformed.");
+  const folders = validateFolders(data.folders);
+  const folderIds = new Set(folders.map((folder) => String(folder.id)));
+  for (const counter of counters) if (counter.folderId != null && counter.folderId !== "" && !folderIds.has(String(counter.folderId))) throw new Error("Cloud counter folder reference is invalid.");
+  for (const [name, records] of [["scripts", data.scripts || {}], ["customizations", data.tally_super?.counterCustomizations || {}]] as const) {
+    if (!records || typeof records !== "object" || Array.isArray(records)) throw new Error(`Cloud ${name} section is malformed.`);
+    for (const [id, record] of Object.entries(records)) {
+      if (!ids.has(String(id)) || !record || typeof record !== "object" || Array.isArray(record)) throw new Error(`Cloud ${name} link is invalid.`);
+      if (name === "scripts" && (!(["tallyscript", "javascript"] as string[]).includes(String((record as any).language)) || typeof (record as any).source !== "string")) throw new Error("Cloud script record is malformed.");
+    }
+  }
+  return { ...data, folders, counters: counters.map((counter: any) => ({ ...counter })) };
+}
+
 /** Compare the complete eligible projection, not just its counter array. */
 export function eligibleWorkspaceDigest(value: unknown) {
   const canonicalize = (input: any): any => {
@@ -280,5 +306,10 @@ export async function commitConflictAtomically(storage: Storage, aggregateKey: s
     const result = await rpc();
     if (result.error) { for (const write of writes) if (write.previous == null) storage.removeItem(write.key); else storage.setItem(write.key, write.previous); return { state: "cloud-error" as const, error: result.error }; }
     return { state: "acknowledged" as const, revision: result.data };
-  } catch (error) { for (const write of writes) if (write.previous == null) storage.removeItem(write.key); else storage.setItem(write.key, write.previous); return { state: "unknown" as const, error }; }
+  } catch (error) {
+    // The request may have reached the server. Keep the candidate and let the
+    // durable journal retry the same operation identity instead of asserting a
+    // false local rollback.
+    return { state: "unknown" as const, error, pending: true };
+  }
 }

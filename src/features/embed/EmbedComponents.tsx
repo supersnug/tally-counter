@@ -26,6 +26,7 @@ import {
   Settings2,
   X,
 } from "lucide-react";
+import { FocusDialog } from "../../shared/components/FocusDialog";
 import {
   COLORS,
   EMBED_ORIGIN,
@@ -65,11 +66,7 @@ export function EmbedBuilder({ counter, onClose }) {
     }
   };
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal embed-modal">
+    <FocusDialog title="Make it fit anywhere" onClose={onClose} className="embed-modal">
         <div className="modal-head">
           <div>
             <span>EMBED COUNTER</span>
@@ -128,8 +125,7 @@ export function EmbedBuilder({ counter, onClose }) {
             {candidate ? <EmbedPreview counter={{ ...candidate, value: previewValue }} options={options} onChange={setPreviewValue} /> : <div role="alert" className="embed-error">{projectionError}</div>}
           </div>
         </div>
-      </div>
-    </div>
+    </FocusDialog>
   );
 }
 

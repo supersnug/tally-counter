@@ -76,6 +76,14 @@ describe("backup import transaction", () => {
     expect(JSON.parse(plan.writes["tally-preferences"]).syncTrash).toBe(false);
   });
 
+  it("rejects malformed customization records without changing valid shapes", () => {
+    const raw = createBackup({ counters: [{ id: "a", name: "A", value: 0, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47" }], folders: [], counterCustomizations: { a: { enabled: true } } }, "counters", { selectedIds: ["a"], includeCounterCustomizations: true });
+    expect(raw.sections.counterCustomizations).toEqual({ a: { enabled: true } });
+    const malformed = structuredClone(raw) as any;
+    malformed.sections.counterCustomizations.a = { items: [{ id: "bad", type: "unsupported", zone: "workspace" }] };
+    expect(() => prepareImport(malformed, "counters", "rev")).toThrow(/customization/i);
+  });
+
   it("rejects a stale destination before producing a plan", () => {
     const raw = createBackup({ counters: [{ id: "candidate", name: "Candidate", value: 0, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47" }], folders: [] }, "counters", { selectedIds: ["candidate"] });
     expect(() => createImportPlan({ counters: [], folders: [], revision: "changed" }, prepareImport(raw, "counters", "original"))).toThrow(/changed/i);

@@ -18,6 +18,7 @@
  */
 import { History, Redo2, RotateCcw, TrendingUp, Undo2, X } from "lucide-react";
 import type { AnyRecord } from "../counters/model";
+import { FocusDialog } from "../../shared/components/FocusDialog";
 
 const actionLabel = (kind: string) => ({
   increment: "Added",
@@ -62,8 +63,7 @@ export function HistoryModal({ counters, history, redoStack = [], selectedId, on
     ? history.filter((entry) => String(entry.id) === String(counter.id)).sort((a, b) => b.time - a.time)
     : [];
   const canRedo = counter && redoStack.some((entry) => String(entry.id) === String(counter.id));
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <div className="modal utility-modal history-modal">
+  return <FocusDialog title="History & charts" onClose={onClose} className="utility-modal history-modal">
       <div className="modal-head"><div><span>LOCAL ACTIVITY</span><h2>History & charts</h2></div><button type="button" onClick={onClose}><X /></button></div>
       {counters.length ? <>
         <label className="history-counter-picker">Counter
@@ -85,6 +85,5 @@ export function HistoryModal({ counters, history, redoStack = [], selectedId, on
       {persistenceStatus && <div role="status" className="history-recovery">{persistenceStatus}</div>}
       {quarantineCount > 0 && <div role="status" className="history-recovery"><b>{quarantineCount} malformed activity entries quarantined.</b><button type="button" onClick={onExportQuarantine}>Export recovery data</button><button type="button" onClick={onDeleteQuarantine}>Delete quarantine</button></div>}
       <div className="modal-footer"><button className="cancel" type="button" disabled={!entries.length} onClick={() => onClear(counter?.id)}><RotateCcw /> Clear counter history</button><button className="cancel" type="button" disabled={!history.length} onClick={onClearAll}><RotateCcw /> Delete all history</button><button className="save" type="button" onClick={onClose}>Done</button></div>
-    </div>
-  </div>;
+  </FocusDialog>;
 }

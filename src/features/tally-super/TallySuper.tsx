@@ -19,6 +19,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, Trash2, X } from "lucide-react";
 import { REMOVED_SUPER_TYPES, getGoals } from "../counters/model";
+import { directionalProgress } from "../counters/progress";
 import { validateSuperCustomization, validateSuperItems } from "./validator";
 import { SettingToggle } from "../../shared/components/SettingToggle";
 import { calculateSessionStats } from "../stats/sessionLedger";
@@ -145,35 +146,11 @@ function SuperElement({ item, counters = [], history = [], baselines = {}, previ
       goalDirection: "more",
       color: "#2f7e70",
     };
-    const goals = getGoals(resolvedCounter),
-      direction =
-        resolvedCounter.goalDirection ||
-        ((resolvedCounter.goal ?? 0) < resolvedCounter.start ? "less" : "more"),
-      finalGoal = goals.at(-1),
-      complete =
-        goals.length > 0 &&
-        (direction === "less"
-          ? resolvedCounter.value <= finalGoal
-          : resolvedCounter.value >= finalGoal);
-    const distance =
-        finalGoal == null
-          ? 0
-          : direction === "less"
-            ? resolvedCounter.start - finalGoal
-            : finalGoal - resolvedCounter.start,
-      travelled =
-        finalGoal == null
-          ? 0
-          : direction === "less"
-            ? resolvedCounter.start - resolvedCounter.value
-            : resolvedCounter.value - resolvedCounter.start;
-    const progress = !goals.length
-      ? 0
-      : distance <= 0
-        ? complete
-          ? 100
-          : 0
-        : Math.max(0, Math.min(100, (travelled / distance) * 100));
+    const goals = getGoals(resolvedCounter);
+    const finalGoal = goals.at(-1);
+    const projection = directionalProgress(resolvedCounter);
+    const complete = projection.complete;
+    const progress = projection.final ?? 0;
     return (
       <div
         className={`super-live-element super-live-counter ${complete ? "complete" : ""}`}
