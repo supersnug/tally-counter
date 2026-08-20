@@ -17,6 +17,7 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { eligibleCloudBundles } from "../counters/bundle";
+import { sanitize } from "../counters/model";
 import { validateFolders, type Folder } from "../counters/organization";
 import { DEFAULT_PREFERENCES, normalizePreferences } from "./preferences";
 import { mutateJsonJournal } from "../../shared/persistence/journal";
@@ -80,7 +81,7 @@ export function validateCloudWorkspaceCandidate(data: any) {
   const counters = data.counters;
   const ids = new Set<string>();
   for (const counter of counters) {
-    if (!counter || typeof counter !== "object" || counter.id == null || typeof counter.name !== "string" || !counter.name.trim() || !Number.isFinite(Number(counter.value)) || !Number.isFinite(Number(counter.start)) || !Array.isArray(counter.goals)) throw new Error("Cloud counter record is malformed.");
+    if (!counter || typeof counter !== "object" || counter.id == null || typeof counter.name !== "string" || !counter.name.trim() || !Number.isFinite(Number(counter.value)) || !Number.isFinite(Number(counter.start)) || (counter.plusStep != null && !Number.isFinite(Number(counter.plusStep))) || (counter.minusStep != null && !Number.isFinite(Number(counter.minusStep))) || !Array.isArray(counter.goals) || counter.goals.some((goal: unknown) => !Number.isFinite(Number(goal))) || (counter.goalDirection != null && !["more", "less"].includes(counter.goalDirection)) || (counter.min != null && !Number.isFinite(Number(counter.min))) || (counter.max != null && !Number.isFinite(Number(counter.max))) || (counter.color != null && (typeof counter.color !== "string" || !/^#[\da-f]{6}$/i.test(counter.color)))) throw new Error("Cloud counter record/link is malformed.");
     const id = String(counter.id); if (ids.has(id)) throw new Error("Cloud workspace contains duplicate counter identities."); ids.add(id);
   }
   for (const folder of data.folders) if (!folder || typeof folder !== "object" || folder.id == null || typeof folder.name !== "string" || !folder.name.trim()) throw new Error("Cloud folder record is malformed.");
@@ -94,7 +95,7 @@ export function validateCloudWorkspaceCandidate(data: any) {
       if (name === "scripts" && (!(["tallyscript", "javascript"] as string[]).includes(String((record as any).language)) || typeof (record as any).source !== "string")) throw new Error("Cloud script record is malformed.");
     }
   }
-  return { ...data, folders, counters: counters.map((counter: any) => ({ ...counter })) };
+  return { ...data, folders, counters: counters.map((counter: any) => sanitize({ ...counter })) };
 }
 
 /** Compare the complete eligible projection, not just its counter array. */

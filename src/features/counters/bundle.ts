@@ -36,9 +36,25 @@ export function hydrateBundleState(storage: Storage, legacy: BundleRepositorySta
         if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error("Bundle record is not an object.");
         const value = record as AnyRecord;
         if (value.id == null || (typeof value.id !== "string" && typeof value.id !== "number") || typeof value.name !== "string" || !value.name.trim() || !Number.isFinite(Number(value.value)) || !Number.isFinite(Number(value.start)) || !Number.isFinite(Number(value.plusStep)) || !Number.isFinite(Number(value.minusStep)) || !Array.isArray(value.goals) || value.goals.some((goal: unknown) => !Number.isFinite(Number(goal))) || !["more", "less"].includes(value.goalDirection) || (value.min != null && !Number.isFinite(Number(value.min))) || (value.max != null && !Number.isFinite(Number(value.max))) || typeof value.color !== "string" || !/^#[\da-f]{6}$/i.test(value.color)) throw new Error("Bundle record fields are invalid.");
-        const counter = sanitize(record as AnyRecord);
+        const { script: _script, customization: _customization, ...recordCore } = value;
+        const counter = sanitize(recordCore);
         if (retained && (!Number.isFinite(value.deletedAt) || !Number.isFinite(value.retainedUntil))) throw new Error("Retained metadata is invalid.");
-        return [{ ...counter, ...(retained ? { deletedAt: value.deletedAt, retainedUntil: value.retainedUntil } : {}) }];
+        const hydrated: AnyRecord = { ...counter, ...(retained ? { deletedAt: value.deletedAt, retainedUntil: value.retainedUntil } : {}) };
+        if (retained) {
+          for (const member of ["script", "customization"] as const) {
+            if (member in value) {
+              const linked = value[member];
+              if (!isPlainMap(linked)) {
+                quarantine.push(linked as AnyRecord);
+                continue;
+              }
+              hydrated[member] = member === "customization" && Object.prototype.hasOwnProperty.call(linked, "uiCustomizations")
+                ? { ...linked, uiCustomizations: validateSuperCustomization(linked.uiCustomizations) }
+                : linked;
+            }
+          }
+        }
+        return [hydrated];
       } catch { quarantine.push(record as AnyRecord); return []; }
     });
     const active = validate(raw.state.active, false);
@@ -46,6 +62,11 @@ export function hydrateBundleState(storage: Storage, legacy: BundleRepositorySta
     const owners = new Set([...active, ...retained].map((record: AnyRecord) => String(record.id)));
     const scripts = isPlainMap(raw.state.scripts) ? Object.fromEntries(Object.entries(raw.state.scripts).filter(([id]) => owners.has(id))) : {};
     const customizations = isPlainMap(raw.state.customizations) ? Object.fromEntries(Object.entries(raw.state.customizations).filter(([id]) => owners.has(id))) : {};
+    retained.forEach((record: AnyRecord) => {
+      const id = String(record.id);
+      if (record.script) scripts[id] = record.script;
+      if (record.customization) customizations[id] = record.customization;
+    });
     if (quarantine.length > existingQuarantine.length) { try { storage.setItem("tally-counter-bundle-quarantine", JSON.stringify(quarantine)); } catch { /* valid records remain usable when quarantine storage is unavailable */ } }
     return { active, retained, scripts, customizations };
   } catch { return legacy; }
@@ -81,10 +102,13 @@ export function createBundleRepository(initial: BundleRepositoryState, persist: 
       const newId = String(restored.id);
       const scripts = { ...current.scripts };
       const customizations = { ...current.customizations };
-      const script = retained.script || scripts[id];
-      const customization = retained.customization || customizations[id];
-      delete scripts[id];
-      delete customizations[id];
+       const script = retained.script;
+       const customization = retained.customization;
+       const activeCollision = current.active.some((item) => String(item.id) === id);
+       if (!activeCollision) {
+         delete scripts[id];
+         delete customizations[id];
+       }
       if (script) scripts[newId] = { ...script, enabled: false };
       if (customization) customizations[newId] = customization;
       const { script: _script, customization: _customization, ...core } = restored;

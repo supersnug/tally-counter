@@ -1012,7 +1012,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     const nextCustomizations = { ...(superSettings.counterCustomizations || {}) };
     delete nextCustomizations[oldId];
     if (linkedCustomization) nextCustomizations[newId] = linkedCustomization;
-    if (newId !== oldId) setHistory((current) => relinkHistoryBundle(current, oldId, newId));
+    if (newId !== oldId) setHistory((current) => relinkHistoryBundle(current, oldId, newId, true));
     commitBundleState({ active: [...counters, restoredCore], retained: trash.filter((item) => String(item.id) !== oldId), scripts: nextScripts, customizations: nextCustomizations });
   };
   const permanentlyDeleteTrashCounters = (deletedCounters) => {

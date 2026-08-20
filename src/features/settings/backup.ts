@@ -89,14 +89,14 @@ export function createBackup(input: AnyRecord, scope: BackupScope, options: AnyR
   return payload;
 }
 
-export function validateBackup(raw: unknown, expectedScope?: BackupScope) {
+export function validateBackup(raw: unknown, expectedScope?: BackupScope): any {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Backup must be an object.");
   const value = raw as AnyRecord;
   if (Object.keys(value).some((key) => !["format", "version", "scope", "exportedAt", "included", "sections"].includes(key))) throw new Error("Backup contains unsupported top-level fields.");
   if (value.format !== BACKUP_FORMAT || value.version !== BACKUP_VERSION) throw new Error("Unsupported backup format or version.");
   if (!BACKUP_SCOPES.includes(value.scope) || (expectedScope && value.scope !== expectedScope)) throw new Error("Backup scope does not match the selected import.");
   if (typeof value.exportedAt !== "string" || Number.isNaN(Date.parse(value.exportedAt))) throw new Error("Backup export time is invalid.");
-  const sections = value.sections;
+  const sections: AnyRecord = structuredClone(value.sections);
   if (!sections || typeof sections !== "object" || Array.isArray(sections)) throw new Error("Backup sections are missing.");
   const allowedByScope: Record<BackupScope, string[]> = { counters: ["counters", "folders", "scripts", "counterCustomizations"], super: ["workspace", "preferences"], all: ["counters", "trash", "folders", "scripts", "counterCustomizations", "workspace", "preferences"] };
   const sectionKeys = Object.keys(sections).sort();

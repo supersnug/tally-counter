@@ -101,4 +101,30 @@ describe("atomic counter bundle lifecycle", () => {
     expect(state.active[0].id).toBe("a");
     expect(state.scripts).toEqual({});
   });
+
+  it("rehydrates retained linked members so reload and restore keep the complete bundle", () => {
+    const values = new Map<string, string>();
+    const fake = { getItem: (key: string) => values.get(key) || null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) } as unknown as Storage;
+    const retained = enterTrash({ ...counter, script: { source: "add 1", enabled: true }, customization: { scale: 2 } }, 1000);
+    persistBundleState(fake, { active: [], retained: [retained], scripts: {}, customizations: {} });
+
+    const reloaded = hydrateBundleState(fake, { active: [], retained: [], scripts: {}, customizations: {} });
+    expect(reloaded.retained[0]).toMatchObject({ script: { source: "add 1" }, customization: { scale: 2 } });
+    const repository = createBundleRepository(reloaded, (next) => persistBundleState(fake, next));
+    repository.restore("a");
+    expect(repository.get().scripts.a).toMatchObject({ source: "add 1", enabled: false });
+    expect(repository.get().customizations.a).toEqual({ scale: 2 });
+  });
+
+  it("quarantines malformed retained linked members without losing the retained counter", () => {
+    const values = new Map<string, string>();
+    const fake = { getItem: (key: string) => values.get(key) || null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) } as unknown as Storage;
+    values.set("tally-counter-bundle", JSON.stringify({ version: BUNDLE_VERSION, state: { active: [], retained: [{ ...enterTrash(counter, 1000), script: "bad", customization: [] }], scripts: {}, customizations: {} } }));
+
+    const state = hydrateBundleState(fake, { active: [], retained: [], scripts: {}, customizations: {} });
+    expect(state.retained).toHaveLength(1);
+    expect(state.retained[0]).not.toHaveProperty("script");
+    expect(state.retained[0]).not.toHaveProperty("customization");
+    expect(JSON.parse(values.get("tally-counter-bundle-quarantine")!)).toHaveLength(2);
+  });
 });

@@ -34,8 +34,9 @@ export function deleteAllHistory() {
 }
 
 /** Collision restores get a new identity, but their history remains factual. */
-export function relinkHistoryBundle(history: HistoryRecord[], oldId: string, newId: string) {
+export function relinkHistoryBundle(history: HistoryRecord[], oldId: string, newId: string, retainedOnly = false) {
   return history.map((entry) => String(entry.bundleId || entry.id) === String(oldId)
+    && (!retainedOnly || entry.retained === true)
     ? { ...entry, bundleId: String(newId) }
     : entry);
 }

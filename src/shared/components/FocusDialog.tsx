@@ -16,7 +16,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { installFocusTrap } from "./focusTrap";
 
@@ -31,6 +31,7 @@ type FocusDialogProps = {
 export function FocusDialog({ title, onClose, children, className = "", cancelOnEscape = true }: FocusDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const invokerRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -41,5 +42,5 @@ export function FocusDialog({ title, onClose, children, className = "", cancelOn
     });
     return () => { removeTrap(); invokerRef.current?.focus?.(); };
   }, [cancelOnEscape, onClose]);
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-labelledby="focus-dialog-title"><div className="sr-only" id="focus-dialog-title">{title}</div>{children}</div></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId}><div className="sr-only" id={titleId}>{title}</div>{children}</div></div>;
 }
