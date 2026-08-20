@@ -27,8 +27,12 @@ export const REQUIRED_BROWSER_PATHS = [
   "TALLY_CHROME_PREVIOUS_PATH",
   "TALLY_EDGE_PREVIOUS_PATH",
   "TALLY_PREVIOUS_FIREFOX_PATH",
-  "TALLY_PREVIOUS_SAFARI_PATH",
+  "TALLY_PREVIOUS_WEBKIT_PATH",
 ];
+export const PREVIOUS_ENGINE_METADATA = {
+  firefox: { engine: "Firefox", version: process.env.TALLY_PREVIOUS_FIREFOX_VERSION || "not provisioned" },
+  webkit: { engine: "WebKit-derived browser engine", version: process.env.TALLY_PREVIOUS_WEBKIT_VERSION || "Playwright bundled WebKit" },
+} as const;
 export const DESKTOP_RELEASE_MATRIX = process.env.TALLY_DESKTOP_RELEASE_MATRIX === "true";
 if (DESKTOP_RELEASE_MATRIX) {
   const missing = REQUIRED_BROWSER_PATHS.filter((name) => !process.env[name] || !fs.existsSync(process.env[name]));
@@ -81,7 +85,7 @@ export default defineConfig({
     },
 
     {
-      name: "safari-current",
+      name: "webkit-current",
       use: { ...devices["Desktop Safari"] },
     },
 
@@ -97,12 +101,12 @@ export default defineConfig({
     },
 
     {
-      name: "ios-safari-current",
+      name: "ios-webkit-current",
       use: { ...devices["iPhone 12"] },
     },
 
     ...(process.env.TALLY_PREVIOUS_FIREFOX_PATH && fs.existsSync(process.env.TALLY_PREVIOUS_FIREFOX_PATH) ? [{ name: "firefox-previous", use: { ...devices["Desktop Firefox"], executablePath: process.env.TALLY_PREVIOUS_FIREFOX_PATH } }] : []),
-    ...(process.env.TALLY_PREVIOUS_SAFARI_PATH && fs.existsSync(process.env.TALLY_PREVIOUS_SAFARI_PATH) ? [{ name: "safari-previous", use: { ...devices["Desktop Safari"], executablePath: process.env.TALLY_PREVIOUS_SAFARI_PATH } }] : []),
+    ...(process.env.TALLY_PREVIOUS_WEBKIT_PATH && fs.existsSync(process.env.TALLY_PREVIOUS_WEBKIT_PATH) ? [{ name: "webkit-previous", use: { ...devices["Desktop Safari"], browserName: "webkit" } }] : []),
      ...(process.env.TALLY_CHROME_CURRENT_PATH && fs.existsSync(process.env.TALLY_CHROME_CURRENT_PATH) ? [{ name: "branded-chrome-current", use: { ...devices["Desktop Chrome"], executablePath: process.env.TALLY_CHROME_CURRENT_PATH } }] : []),
      ...(process.env.TALLY_EDGE_CURRENT_PATH && fs.existsSync(process.env.TALLY_EDGE_CURRENT_PATH) ? [{ name: "branded-edge-current", use: { ...devices["Desktop Edge"], executablePath: process.env.TALLY_EDGE_CURRENT_PATH } }] : []),
      ...(process.env.TALLY_CHROME_PREVIOUS_PATH && fs.existsSync(process.env.TALLY_CHROME_PREVIOUS_PATH) ? [{ name: "branded-chrome-previous", use: { ...devices["Desktop Chrome"], executablePath: process.env.TALLY_CHROME_PREVIOUS_PATH } }] : []),

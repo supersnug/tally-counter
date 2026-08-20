@@ -37,6 +37,7 @@ export function TrashModal({
   showBounds,
   showLocalBanner,
   onChange,
+  onReset = (counter) => onChange(counter.id, counter.start - counter.value),
   onEdit,
   onEmbed,
   onRestore,
@@ -106,9 +107,7 @@ export function TrashModal({
                     onEdit={() => onEdit(counter)}
                     onEmbed={() => onEmbed(counter)}
                     onDelete={() => setPendingDelete(counter)}
-                    onReset={() =>
-                      onChange(counter.id, counter.start - counter.value)
-                    }
+                    onReset={() => onReset(counter)}
                   />
                 </div>
               ))}

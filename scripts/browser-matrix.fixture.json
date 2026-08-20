@@ -10,5 +10,7 @@
   "TALLY_CHROME_CURRENT_URL": "https://example.test/chrome-current.zip",
   "TALLY_CHROME_PREVIOUS_URL": "https://example.test/chrome-previous.zip",
   "TALLY_EDGE_CURRENT_URL": "https://example.test/edge-current.deb",
-  "TALLY_EDGE_PREVIOUS_URL": "https://example.test/edge-previous.zip"
+  "TALLY_EDGE_PREVIOUS_URL": "https://example.test/edge-previous.zip",
+  "TALLY_PREVIOUS_FIREFOX_VERSION": "127.0",
+  "TALLY_PREVIOUS_WEBKIT_VERSION": "Playwright WebKit 1.52"
 }

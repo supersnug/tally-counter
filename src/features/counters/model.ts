@@ -17,6 +17,7 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 export type AnyRecord = Record<string, any>;
+import { validateSuperCustomization } from "../tally-super/validator";
 export const PUBLIC_SNAPSHOT_FORMAT = "tally-counter-snapshot";
 export const PUBLIC_SNAPSHOT_VERSION = 1;
 export const EMBED_OPTION_DEFAULTS = {
@@ -119,6 +120,19 @@ export const getGoals = (counter: AnyRecord): number[] => {
   );
 };
 
+const normalizeTagIdentity = (value: string) => value.normalize("NFKC").toLocaleLowerCase("en-US");
+export const normalizeTags = (raw: unknown): string[] => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of Array.isArray(raw) ? raw : []) {
+    const display = String(value).trim();
+    if (!display) continue;
+    const identity = normalizeTagIdentity(display);
+    if (!seen.has(identity)) { seen.add(identity); result.push(display); }
+  }
+  return result;
+};
+
 export const sanitize = (raw: AnyRecord): AnyRecord => {
   const finiteOrNull = (value: unknown) => {
     if (value === "" || value == null) return null;
@@ -141,9 +155,7 @@ export const sanitize = (raw: AnyRecord): AnyRecord => {
     ...raw,
     name: typeof raw.name === "string" ? raw.name.trim() || "Untitled counter" : "Untitled counter",
     folderId: raw.folderId == null || raw.folderId === "" ? null : String(raw.folderId),
-    tags: Array.isArray(raw.tags)
-      ? [...new Set(raw.tags.map((tag) => String(tag).trim()).filter(Boolean))]
-      : [],
+    tags: normalizeTags(raw.tags),
     value: clamp(raw.value),
     start: clamp(raw.start),
     plusStep: (() => { const value = Math.abs(finite(raw.plusStep, 1)); return value === 0 ? 1 : value; })(),
@@ -187,12 +199,12 @@ export const normalizeSuperSettings = (raw: AnyRecord) => {
       : {};
   return {
     ...(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}),
-    counterCustomizations:
-      raw?.counterCustomizations &&
-      typeof raw.counterCustomizations === "object" &&
-      !Array.isArray(raw.counterCustomizations)
-        ? raw.counterCustomizations
-        : {},
+    counterCustomizations: Object.fromEntries(
+      Object.entries(raw?.counterCustomizations && typeof raw.counterCustomizations === "object" && !Array.isArray(raw.counterCustomizations) ? raw.counterCustomizations : {}).map(([id, customization]) => {
+        const value = customization && typeof customization === "object" && !Array.isArray(customization) ? customization as AnyRecord : {};
+        return [id, { ...value, ...(value.uiCustomizations ? { uiCustomizations: validateSuperCustomization(value.uiCustomizations) } : {}) }];
+      }),
+    ),
     uiCustomizations: {
       ...uiCustomizations,
       items: (Array.isArray(uiCustomizations.items)
@@ -202,6 +214,7 @@ export const normalizeSuperSettings = (raw: AnyRecord) => {
     },
   };
 };
+
 
 export const encodeCounter = (counter: AnyRecord) =>
   btoa(unescape(encodeURIComponent(JSON.stringify(createPublicSnapshot(counter)))));

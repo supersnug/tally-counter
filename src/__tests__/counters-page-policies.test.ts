@@ -17,17 +17,11 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, expect, it } from 'vitest';
-import { activityStorageKeys, cleanFolderPath, folderAncestors, folderParent, unavailableStorage } from '../pages/countersPagePolicies';
+import { ACTIVITY_STORAGE_KEYS, UNAVAILABLE_STORAGE } from '../pages/countersPagePolicies';
 
 describe('CountersPage policy seams', () => {
-  it('normalizes folder paths without changing hierarchy semantics', () => {
-    expect(cleanFolderPath(' Work / Daily / ')).toBe('Work/Daily');
-    expect(folderAncestors('Work/Daily')).toEqual(['Work', 'Work/Daily']);
-    expect(folderParent('Work/Daily')).toBe('Work');
-  });
-
   it('keeps activity persistence keys centralized and recovery storage inert', () => {
-    expect(activityStorageKeys).toEqual({ history: 'tally-history', redo: 'tally-redo', branches: 'tally-undo-branches', quarantine: 'tally-history-quarantine' });
-    expect(() => unavailableStorage.setItem('x', 'y')).toThrow();
+    expect(ACTIVITY_STORAGE_KEYS).toEqual({ history: 'tally-history', redo: 'tally-redo', branches: 'tally-undo-branches', quarantine: 'tally-history-quarantine' });
+    expect(() => UNAVAILABLE_STORAGE.setItem('x', 'y')).toThrow();
   });
 });

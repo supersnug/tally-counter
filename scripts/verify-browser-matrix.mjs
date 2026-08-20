@@ -10,6 +10,7 @@ const projects = ["branded-chrome-current", "branded-edge-current", "branded-chr
 const paths = ["TALLY_CHROME_CURRENT_PATH", "TALLY_EDGE_CURRENT_PATH", "TALLY_CHROME_PREVIOUS_PATH", "TALLY_EDGE_PREVIOUS_PATH"];
 for (const project of projects) if (!config.includes(`name: \"${project}\"`) || !workflow.includes(`--project=${project}`)) throw new Error(`Missing branded project invocation: ${project}`);
 for (const variable of paths) if (!config.includes(variable) || !preparation.includes(variable)) throw new Error(`Missing branded provisioning path: ${variable}`);
+for (const value of ["firefox-previous", "webkit-previous", "TALLY_PREVIOUS_FIREFOX_VERSION", "TALLY_PREVIOUS_WEBKIT_VERSION", "WebKit-derived browser engine"]) if (!config.includes(value)) throw new Error(`Missing previous-engine metadata: ${value}`);
 for (const value of ["last-known-good-versions-with-downloads.json", "known-good-versions-with-downloads.json", "packages.microsoft.com/repos/edge", "curl", "unzip", "dpkg-deb", "--metadata-only", "adjacent release majors"]) if (!preparation.includes(value)) throw new Error(`Missing deterministic provisioning evidence: ${value}`);
 if (!/^ {4}steps:\n(?: {6}- .+\n)+/m.test(workflow) || /^ {7}- /m.test(workflow)) throw new Error("Release workflow has invalid step indentation.");
 if (!workflow.includes("node scripts/prepare-browser-matrix.mjs") || !workflow.includes("npm run e2e")) throw new Error("Release workflow is missing executable preparation or E2E steps.");

@@ -30,6 +30,7 @@ export type OperationResult =
 
 export const SCRIPT_ELEMENTS = new Set(["title", "count", "add", "settings", "delete", "subtract", "reset", "embed", "goal-bar", "minimum-indicator", "maximum-indicator", "positiveStep", "negativeStep", "minimum", "maximum", "color", "goalDirection"]);
 export const SCRIPT_COMMANDS = new Set(["add", "subtract", "set", "start", "reset", "jump", "step", "goal", "direction", "limit", "name", "color"]);
+const SCRIPT_OPERATION_RESULTS = new Map<string, { fingerprint: string; result: OperationResult }>();
 
 export function validateScriptRecord(raw: AnyRecord) {
   const language = raw?.language;
@@ -49,6 +50,9 @@ export function normalizeScriptRecords(raw: unknown) {
 export function applyScriptProposal(rawCounter: AnyRecord, proposal: Partial<ScriptProposal> & { invocationId: string; operationId: string; command?: string; value?: unknown }, currentInvocationId: string, rawCustomization: AnyRecord = {}): OperationResult {
   const counter = sanitize(rawCounter);
   if (!proposal?.invocationId || proposal.invocationId !== currentInvocationId) return { status: "rejected", counter, reason: "Stale script invocation." };
+  const fingerprint = JSON.stringify([proposal.operationId, proposal.invocationId, proposal.operation, proposal.args || []]);
+  const previous = proposal?.operationId ? SCRIPT_OPERATION_RESULTS.get(proposal.operationId) : undefined;
+  if (previous && previous.fingerprint === fingerprint) return previous.result;
   const operation = proposal.operation;
   if (!operation) return { status: "rejected", counter, reason: "A typed script operation is required." };
   const args = proposal.args || [];
@@ -84,8 +88,14 @@ export function applyScriptProposal(rawCounter: AnyRecord, proposal: Partial<Scr
   const counterChanged = JSON.stringify(next) !== JSON.stringify(counter);
   const customizationChanged = customization != null && JSON.stringify(customization) !== JSON.stringify(rawCustomization);
   if (customization?.uiCustomizations) customization.uiCustomizations = validateSuperCustomization(customization.uiCustomizations);
-  if (!counterChanged && !customizationChanged) return { status: "unchanged", counter: next, customization };
-  return { status: "accepted", counter: next, customization, ...(next.value !== counter.value ? { transition: { eventId: proposal.operationId, bundleId: String(counter.bundleId || counter.id), counterId: counter.id, id: counter.id, from: counter.value, to: next.value, kind: "script-published change", time: Date.now(), operationId: proposal.operationId } } : {}) };
+  if (!counterChanged && !customizationChanged) {
+    const result = { status: "unchanged" as const, counter: next, customization };
+    SCRIPT_OPERATION_RESULTS.set(proposal.operationId, { fingerprint, result });
+    return result;
+  }
+  const result = { status: "accepted" as const, counter: next, customization, ...(next.value !== counter.value ? { transition: { eventId: proposal.operationId, bundleId: String(counter.bundleId || counter.id), counterId: counter.id, id: counter.id, from: counter.value, to: next.value, kind: "script-published change", time: Date.now(), operationId: proposal.operationId } } : {}) };
+  SCRIPT_OPERATION_RESULTS.set(proposal.operationId, { fingerprint, result });
+  return result;
 }
 
 const clamp = (value: number, counter: AnyRecord) => Math.max(counter.min ?? -Infinity, Math.min(counter.max ?? Infinity, value));
@@ -128,6 +138,8 @@ export function splitActivityEntries(raw: unknown) {
 }
 
 export function appendActivityEntry(history: AnyRecord[], entry: AnyRecord) {
+  const identity = entry?.operationId ?? entry?.eventId;
+  if (identity != null && history.some((item) => (item?.operationId ?? item?.eventId) === identity)) return history;
   return [...history, entry];
 }
 

@@ -48,6 +48,10 @@ describe("core operation and activity contract", () => {
     const entries = Array.from({ length: 1001 }, (_, index) => ({ eventId: String(index), id: "c1", from: index, to: index + 1, kind: "positive control", time: index }));
     expect(appendActivityEntry(entries.slice(0, 1000), entries[1000])).toHaveLength(1001);
   });
+  it("does not append a duplicate operation twice", () => {
+    const entry = { eventId: "same", operationId: "operation-1", id: "c1", from: 1, to: 2, kind: "positive control", time: 1 };
+    expect(appendActivityEntry([entry], { ...entry, to: 3 })).toEqual([entry]);
+  });
   it("reloads persisted quarantine without duplication", () => {
     const values = new Map([["tally-history", JSON.stringify([{ eventId: "bad", id: "c1" }])], ["tally-history-quarantine", JSON.stringify([{ eventId: "bad", id: "c1" }, { eventId: "other", id: "c1" }])]]);
     const storage = { getItem: (key: string) => values.get(key) || null } as unknown as Storage;

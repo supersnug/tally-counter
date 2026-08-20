@@ -235,7 +235,7 @@ export function SharedCountersView({ groups }: AnyRecord) {
         {groups.groups.length > 1 && <select value={groups.selectedGroupId} onChange={(event) => groups.setSelectedGroupId(event.target.value)}>{groups.groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select>}
         <button onClick={() => setActivityOpen(true)}><Activity /> Activity</button>
         {can("create_folder") && <button onClick={() => setNewFolderOpen(true)}><FolderPlus /> New folder</button>}
-         {can("create_counter") && <button onClick={create}><Plus /> New shared counter</button>}
+        {can("create_counter") && <button onClick={create}><Plus /> New shared counter</button>}
       </div>
       <nav className="folder-breadcrumbs shared-folder-breadcrumbs" aria-label="Shared folder path">
         <button type="button" className={currentFolderId == null ? "active" : ""} onClick={() => setCurrentFolderId(null)} onDragOver={(event) => can("settings_folder") && event.preventDefault()} onDrop={(event) => acceptFolderDrop(event, null)}><Folder /> {groups.selectedGroup?.name}</button>
@@ -252,7 +252,7 @@ export function SharedCountersView({ groups }: AnyRecord) {
             canAdd={can("add")} canSubtract={can("subtract")} canReset={can("reset")}
             canEdit={[...groups.permissions].some((key: string) => key.startsWith("settings_") || key.startsWith("scripting_") || key.startsWith("superedit_"))}
             canDelete={can("delete_counter")}
-             onChange={(_id, amount) => groups.action(shared.id, amount > 0 ? "add" : "subtract", Math.abs(amount))}
+            onChange={(_id, amount) => groups.action(shared.id, amount > 0 ? "add" : "subtract", Math.abs(amount))}
              onPatch={(_id, patch) => groups.patchCounter(shared.id, patch)}
             onReset={() => groups.action(shared.id, "reset")}
              onEdit={() => setEditing({ ...shared, baseVersion: shared.version, baseFolderId: shared.folder_id || null, baseRecord: structuredClone(shared.counter_data || {}), baseCustomization: structuredClone(shared.customization || {}), baseScript: structuredClone(shared.script || null) })} onEmbed={() => { setEmbedError(""); void groups.prepareEmbedCounter(shared.id).then(setEmbedding).catch((error) => setEmbedError(error instanceof Error ? error.message : "Current group access could not be verified.")); }}

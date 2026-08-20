@@ -30,6 +30,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getGoals, type AnyRecord } from "./model";
+import { directionalProgress } from "./progress";
 
 export function isComplete(c) {
   const goals = getGoals(c);
@@ -53,8 +54,8 @@ export const counterPartStyle = (
     scaleX = part.scaleX || 1,
     scaleY = part.scaleY || 1;
   if (button && !fixed)
-    return {
-      transform: `translate(${x}px,${y}px) rotate(${rotation}deg)`,
+     return {
+      transform: `translate(${x}px,${y}px) rotate(${rotation}deg) scale(${scaleX},${scaleY})`,
       width: part.width || undefined,
       height: part.height || undefined,
     };
@@ -128,9 +129,10 @@ export function CounterCard({
   const firstAnchorValid = direction === "less" ? c.start >= (nextGoal ?? c.start) : c.start <= (nextGoal ?? c.start);
   const limitAnchor = direction === "less" ? c.max : c.min;
   const activeOrigin = activeIndex > 0 ? goals[activeIndex - 1] : firstAnchorValid ? c.start : limitAnchor == null ? undefined : limitAnchor;
-  const nextProgress = nextGoal == null ? 100 : activeOrigin == null ? (reached(nextGoal) ? 100 : 0) : boundedProgress(directedProgress(visualValue, activeOrigin, nextGoal));
-  const finalProgress = boundedProgress(directedProgress(visualValue, c.start, goals.at(-1)));
-  const maximumProgress = c.max == null || c.max === c.start ? null : boundedProgress(((visualValue - c.start) / (c.max - c.start)) * 100);
+  const sharedProgress = directionalProgress(c, visualValue);
+  const nextProgress = sharedProgress.next ?? 100;
+  const finalProgress = sharedProgress.final ?? 100;
+  const maximumProgress = sharedProgress.maximum;
   const atMin = c.min != null && c.value <= c.min;
   const atMax = c.max != null && c.value >= c.max;
   const renderQuickSetting = (raw) => {

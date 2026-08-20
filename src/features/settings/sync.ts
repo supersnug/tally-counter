@@ -133,7 +133,26 @@ export function buildEligibleUpload(input: Parameters<typeof eligibleWorkspace>[
   };
 }
 
+export function workspaceFromCloudRecord(data: any) {
+  const counters = Array.isArray(data?.counters) ? data.counters.map((counter: any) => ({ ...counter, localOnly: false })) : [];
+  return {
+    version: 1,
+    counters: counters.filter((counter: any) => !counter.deletedAt),
+    folders: Array.isArray(data?.folders) ? validateFolders(data.folders) : [],
+    preferences: data?.preferences || {},
+    workspace: data?.tally_super?.uiCustomizations || {},
+    scripts: data?.scripts || {},
+    counterCustomizations: data?.tally_super?.counterCustomizations || {},
+    trash: counters.filter((counter: any) => counter.deletedAt),
+  };
+}
+
 export const statusLabel = (state: SyncState, offline = false) => `${state}${offline ? " · Offline" : ""}`;
+export const syncStatusCopy = (status: string) => {
+  if (status.startsWith("Synchronized")) return status.replace("Synchronized", "Up to date");
+  if (status.startsWith("Local-only")) return "Local only";
+  return status;
+};
 
 export function isCurrentSession(entry: { sessionGeneration?: number; baseRevision?: number }, generation: number, revision: number) {
   return entry.sessionGeneration === generation && entry.baseRevision === revision;
@@ -176,7 +195,7 @@ export async function deliverJournalEntry(entry: any, context: { accountId: stri
     const result = await context.rpc({ expected_revision: entry.baseRevision, operation_id: entry.operationId, ...entry.workspace });
     if (result.error) {
       const message = String(result.error.message || result.error.code || result.error);
-      if (/revision|conflict/i.test(message)) return { state: "conflict" as const, error: result.error };
+      if (/revision|conflict/i.test(message)) return { state: "conflict" as const, error: result.error, workspace: result.error?.workspace, revision: result.error?.revision };
       return { state: "error" as const, error: result.error };
     }
     return { state: "acknowledged" as const, revision: Number(result.data) };

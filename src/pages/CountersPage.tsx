@@ -107,16 +107,16 @@ import { appendEligibleSyncJournal, commitImportPlan, commitStorageAtomically, c
 import { deleteFolder, folderPath, migrateLegacyOrganization, normalizeTags, type Folder as FolderRecord, validateFolders } from "../features/counters/organization";
 import { normalizePreferences } from "../features/settings/preferences";
 import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, expireTrash, hydrateBundleState, permanentDelete, persistBundleState, restoreBundle } from "../features/counters/bundle";
-import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel } from "../features/settings/sync";
+import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel, syncStatusCopy, workspaceFromCloudRecord } from "../features/settings/sync";
 import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
-import { activityStorageKeys, cleanFolderPath, folderAncestors, folderParent, storageRecoveryMessage, unavailableStorage } from "./countersPagePolicies";
+import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } from "./countersPagePolicies";
 import { counterSaveTransitions } from "./countersPageWorkflows";
 
 export function CountersPage({ theme, onThemeChange, navigateTo = (target) => window.location.assign(target), shutdownTimeoutMs = 5000, shutdownStorage = localStorage }) {
   const [startupRecovery] = useState(() => recoverStorageTransaction(window.localStorage));
   const [storageReady, setStorageReady] = useState(startupRecovery.ok);
   // A failed prior transaction must not expose a mixture of aggregate sections.
-  const localStorage = storageReady ? window.localStorage : unavailableStorage;
+  const localStorage = storageReady ? window.localStorage : UNAVAILABLE_STORAGE;
   const [counters, setCounters] = useState(() => {
     try {
       const bundle = JSON.parse(readRaw(localStorage, BUNDLE_STORAGE_KEY) || "null");
@@ -150,10 +150,10 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
   const [sessionLedger, setSessionLedger] = useState<AnyRecord[]>([]);
   const [activityPersistenceStatus, setActivityPersistenceStatus] = useState("Saved locally");
   const activityDurable = useRef({
-    history: readRaw(localStorage, activityStorageKeys.history),
-    redo: readRaw(localStorage, activityStorageKeys.redo),
-    branches: readRaw(localStorage, activityStorageKeys.branches),
-    quarantine: readRaw(localStorage, activityStorageKeys.quarantine),
+    history: readRaw(localStorage, ACTIVITY_STORAGE_KEYS.history),
+    redo: readRaw(localStorage, ACTIVITY_STORAGE_KEYS.redo),
+    branches: readRaw(localStorage, ACTIVITY_STORAGE_KEYS.branches),
+    quarantine: readRaw(localStorage, ACTIVITY_STORAGE_KEYS.quarantine),
   });
   const sessionStartedAt = useRef(Date.now());
   const [redoStack, setRedoStack] = useState(() => {
@@ -392,8 +392,13 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
           continue;
         }
         if (result.state === "conflict") {
+          let cloudWorkspace = result.workspace?.counters ? result.workspace : null;
+          if (!cloudWorkspace) {
+            const { data: latest } = await supabase.from("user_data").select("counters,preferences,tally_super,scripts,folders,revision").eq("user_id", session.user.id).maybeSingle();
+            cloudWorkspace = latest ? workspaceFromCloudRecord(latest) : null;
+          }
           setSyncStatus(statusLabel("Conflict"));
-          setSyncConflict({ deviceCounters: counters, cloudCounters: [], cloudPreferences: null, cloudSuper: null, cloudScripts: null, deviceFolders: folders, cloudFolders: folders });
+          setSyncConflict({ deviceCounters: counters, cloudCounters: cloudWorkspace?.counters || [], cloudPreferences: cloudWorkspace?.preferences || null, cloudSuper: cloudWorkspace ? { uiCustomizations: cloudWorkspace.workspace, counterCustomizations: cloudWorkspace.counterCustomizations } : null, cloudScripts: cloudWorkspace?.scripts || {}, deviceFolders: folders, cloudFolders: cloudWorkspace?.folders || folders, deviceWorkspace: buildEligibleWorkspace({ counters, trash, folders, preferences, superSettings, scripts }), cloudWorkspace, observedRevision: Number(result.revision ?? syncRevision.current) });
           break;
         }
         if (result.state === "unknown") { setSyncStatus(statusLabel("Saving", !navigator.onLine)); break; }
@@ -1181,7 +1186,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       setStorageReady(true);
       setOrganizationNotice("");
     } else {
-      setOrganizationNotice(storageRecoveryMessage);
+      setOrganizationNotice(STORAGE_RECOVERY_MESSAGE);
     }
   };
 
@@ -1219,7 +1224,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
             title={session?.user?.email || "Sign in"}
           >
             {session ? <Cloud /> : <User />}
-            <span>{session ? syncStatus : "Sign in"}</span>
+            <span>{session ? syncStatusCopy(syncStatus) : "Sign in"}</span>
           </button>
           <button className="header-tool" onClick={() => setMenu("trash")}>
             <Trash2 />{" "}
@@ -1492,7 +1497,14 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
           items={trash}
           showBounds={preferences.showBounds}
           showLocalBanner={Boolean(session) && preferences.syncTrash}
-          onChange={changeTrash}
+         onChange={changeTrash}
+         onReset={(counter) => {
+           const result = applyCounterCommand(counter, { type: "reset" });
+           if (result.status !== "accepted") return;
+           setTrash((items) => items.map((item) => item.id === counter.id ? { ...result.counter, deletedAt: item.deletedAt } : item));
+           const transition = { ...result.transition, name: counter.name, retained: true };
+           setHistory((log) => appendActivityEntry(log, transition));
+         }}
           onEdit={(counter) => {
             setMenu(null);
             edit(counter, true);
