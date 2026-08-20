@@ -151,6 +151,20 @@ export function validateBackup(raw: unknown, expectedScope?: BackupScope) {
     return expectedDeadline > Date.now();
   }).map((counter: AnyRecord) => ({ ...projectCounter(Object.fromEntries(Object.entries(counter).filter(([key]) => !["deletedAt", "retainedUntil"].includes(key))), true), deletedAt: Number(counter.deletedAt), retainedUntil: Number(counter.retainedUntil) })) : [];
   for (const counter of trash) { if (ids.has(String(counter.id))) throw new Error("Active and retained counter identities must be unique."); ids.add(String(counter.id)); }
+  const validateWorkspaceReferences = (workspace: unknown, validateReferences: boolean) => {
+    if (workspace == null) return;
+    if (typeof workspace !== "object" || Array.isArray(workspace)) throw new Error("Workspace customization is invalid.");
+    const items = (workspace as AnyRecord).items;
+    if (items == null) return;
+    if (!Array.isArray(items)) throw new Error("Workspace items are invalid.");
+    for (const item of items) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const value = item as AnyRecord;
+      if (validateReferences && value.counterId != null && !ids.has(String(value.counterId))) throw new Error("Workspace counter reference is invalid.");
+      if (validateReferences && value.folderId != null && !folderIds.has(String(value.folderId))) throw new Error("Workspace folder reference is invalid.");
+    }
+  };
+  validateWorkspaceReferences(sections.workspace, value.scope === "all");
   const expiredRetainedIds = new Set((Array.isArray(sections.trash) ? sections.trash : []).filter((counter: AnyRecord) => typeof counter.deletedAt === "number" && typeof counter.retainedUntil === "number" && counter.retainedUntil <= Date.now()).map((counter: AnyRecord) => String(counter.id)));
   const validateLinked = (section: unknown, name: string) => {
     if (section == null) return {};

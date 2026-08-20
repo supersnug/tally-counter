@@ -27,6 +27,21 @@ export type CounterTransition = AnyRecord & {
   time: number;
 };
 
+export type HistoryBranch = { undo?: AnyRecord[]; redo?: AnyRecord[] };
+
+/** Selects one eligible per-counter candidate without coupling history policy to rendering. */
+export function selectHistoryCandidate(
+  branches: Record<string, HistoryBranch>,
+  counters: AnyRecord[],
+  counterId: string | null,
+  direction: 'undo' | 'redo',
+) : (AnyRecord & { id: string }) | undefined {
+  const candidates = Object.entries(branches)
+    .flatMap(([id, branch]) => (branch[direction] || []).map((entry) => ({ ...entry, id })))
+    .filter((entry) => counters.some((counter) => String(counter.id) === String(entry.id)) && (counterId == null || String(entry.id) === String(counterId))) as (AnyRecord & { id: string })[];
+  return candidates.sort((first, second) => Number(second.time) - Number(first.time))[0];
+}
+
 /**
  * Owns the page's value-history policy. Limit edits are already represented
  * by their clamp transition, so the editor's intermediate value is never

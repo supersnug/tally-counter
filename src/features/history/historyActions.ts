@@ -16,9 +16,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
-import type { AnyRecord } from "../counters/model";
+export type HistoryRecord = Record<string, unknown>;
 
-export function deleteHistoryForCounter(history: AnyRecord[], redo: AnyRecord[], branches: AnyRecord, counterId: string) {
+export function deleteHistoryForCounter(history: HistoryRecord[], redo: HistoryRecord[], branches: Record<string, HistoryRecord>, counterId: string) {
   const id = String(counterId);
   const nextBranches = { ...branches };
   delete nextBranches[id];
@@ -30,11 +30,11 @@ export function deleteHistoryForCounter(history: AnyRecord[], redo: AnyRecord[],
 }
 
 export function deleteAllHistory() {
-  return { history: [] as AnyRecord[], redo: [] as AnyRecord[], branches: {} as AnyRecord };
+  return { history: [] as HistoryRecord[], redo: [] as HistoryRecord[], branches: {} as Record<string, HistoryRecord> };
 }
 
 /** Collision restores get a new identity, but their history remains factual. */
-export function relinkHistoryBundle(history: AnyRecord[], oldId: string, newId: string) {
+export function relinkHistoryBundle(history: HistoryRecord[], oldId: string, newId: string) {
   return history.map((entry) => String(entry.bundleId || entry.id) === String(oldId)
     ? { ...entry, bundleId: String(newId) }
     : entry);

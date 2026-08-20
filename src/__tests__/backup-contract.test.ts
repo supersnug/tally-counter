@@ -86,4 +86,16 @@ describe("versioned backup contracts", () => {
     expect(() => validateBackup(counterBackup, "counters")).toThrow(/fields/i);
     expect(() => createBackup({ ...input, scripts: { "1": { source: 42, language: "unknown" } } }, "all")).toThrow(/script/i);
   });
+  it("preserves live workspace references in super-only transfers", () => {
+    const backup = createBackup(input, "super");
+    backup.sections.workspace = { items: [{ id: "live", counterId: 1, folderId: "live-folder" }] };
+
+    expect(validateBackup(backup, "super").sections.workspace).toEqual(backup.sections.workspace);
+  });
+  it("rejects dangling workspace references when all identities are transferred", () => {
+    const backup = createBackup(input, "all");
+    backup.sections.workspace = { items: [{ id: "dangling", counterId: 999, folderId: "missing-folder" }] };
+
+    expect(() => validateBackup(backup, "all")).toThrow(/workspace (counter|folder) reference/i);
+  });
 });

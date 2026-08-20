@@ -22,24 +22,28 @@ import { DEFAULT_PREFERENCES, normalizePreferences } from "./preferences";
 import { mutateJsonJournal } from "../../shared/persistence/journal";
 import type { PersistedCounter, PersistedPreferences, PersistedRecord, PersistedScript, PersistedScripts, PersistedSuperSettings } from "./persistedTypes";
 
+type WorkspaceItem = PersistedRecord & { counterId?: string; folderId?: string };
+type WorkspaceData = PersistedRecord & { items?: WorkspaceItem[] };
+
 export const SYNC_STATES = ["Local-only", "Loading", "Saving", "Synchronized", "Conflict", "Error"] as const;
 export type SyncState = (typeof SYNC_STATES)[number];
 
 export function eligibleWorkspace(input: { counters: PersistedCounter[]; trash: PersistedCounter[]; folders: Folder[]; preferences: PersistedPreferences; superSettings: PersistedSuperSettings; scripts: PersistedScripts }) {
   const preferences = normalizePreferences(input.preferences);
   const eligibleCounterIds = new Set(input.counters.filter((counter) => !counter.localOnly).map((counter) => String(counter.id)));
-  const sourceWorkspace = input.superSettings?.uiCustomizations;
+  const sourceWorkspace = input.superSettings?.uiCustomizations as WorkspaceData | undefined;
   const workspace = sourceWorkspace && typeof sourceWorkspace === "object" && !Array.isArray(sourceWorkspace)
     ? {
         ...(typeof sourceWorkspace.theme === "string" ? { theme: sourceWorkspace.theme } : {}),
         ...(Array.isArray(sourceWorkspace.items)
-          ? { items: sourceWorkspace.items.filter((item: any) => item && typeof item === "object" && (!item.counterId || eligibleCounterIds.has(String(item.counterId)))).map((item: any) => ({
-              ...(item.id == null ? {} : { id: String(item.id) }),
-              type: String(item.type || "text"),
-              ...(item.counterId == null ? {} : { counterId: String(item.counterId) }),
-              ...(typeof item.text === "string" ? { text: item.text } : {}),
-              ...(typeof item.zone === "string" ? { zone: item.zone } : {}),
-            })) }
+          ? { items: sourceWorkspace.items.filter((item) => item && typeof item === "object" && (!item.counterId || eligibleCounterIds.has(String(item.counterId)))).map((item) => {
+              const projected = { ...item };
+              if (projected.id != null) projected.id = String(projected.id);
+              if (projected.counterId != null) projected.counterId = String(projected.counterId);
+              if (projected.folderId != null) projected.folderId = String(projected.folderId);
+              delete projected.localOnly;
+              return projected;
+            }) }
           : {}),
       }
     : {};
@@ -237,11 +241,12 @@ export function mergeEligible(device: any, cloud: any) {
   const scripts = { ...(device.scripts || {}) };
   const counterCustomizations = { ...(device.counterCustomizations || {}) };
   const counterIdMap = new Map<string, string>();
-  const cloudDuplicateIds = new Set<string>();
+  const cloudCounterIds = new Set<string>();
   for (const counter of cloud.counters || []) {
     const current = byId.get(String(counter.id));
     if (!current) {
       counters.push(counter);
+      cloudCounterIds.add(String(counter.id));
       if (cloud.scripts?.[String(counter.id)]) scripts[String(counter.id)] = cloud.scripts[String(counter.id)];
       if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[String(counter.id)] = cloud.counterCustomizations[String(counter.id)];
     } else {
@@ -252,7 +257,7 @@ export function mergeEligible(device: any, cloud: any) {
       const id = `${counter.id}-cloud-${crypto.randomUUID()}`;
        counters.push({ ...counter, id, name: `${counter.name} (cloud)` });
        counterIdMap.set(String(counter.id), id);
-       cloudDuplicateIds.add(id);
+       cloudCounterIds.add(id);
       if (cloud.scripts?.[String(counter.id)]) scripts[id] = cloud.scripts[String(counter.id)];
       if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[id] = cloud.counterCustomizations[String(counter.id)];
       } else {
@@ -273,7 +278,7 @@ export function mergeEligible(device: any, cloud: any) {
     }
   }
   const remappedCounters = counters.map((counter) => {
-    const isCloudCounter = cloudDuplicateIds.has(String(counter.id));
+    const isCloudCounter = cloudCounterIds.has(String(counter.id));
     const folderId = counter.folderId == null || !isCloudCounter ? counter.folderId : folderIdMap.get(String(counter.folderId)) || counter.folderId;
     return folderId === counter.folderId ? counter : { ...counter, folderId };
   });

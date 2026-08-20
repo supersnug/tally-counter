@@ -110,7 +110,7 @@ import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, expireTrash, hydrateBun
 import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, persistConflictIntent, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel, syncStatusCopy, validateCloudWorkspaceCandidate, workspaceFromCloudRecord } from "../features/settings/sync";
 import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } from "./countersPagePolicies";
-import { counterSaveTransitions } from "./countersPageWorkflows";
+import { counterSaveTransitions, selectHistoryCandidate } from "./countersPageWorkflows";
 import { readPersistedActiveCounters } from "./countersPagePersistence";
 
 export function CountersPage({ theme, onThemeChange, navigateTo = (target) => window.location.assign(target), shutdownTimeoutMs = 5000, shutdownStorage = localStorage }) {
@@ -667,8 +667,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     if (counter) setValue(id, counter.start, "reset");
   };
   const undoLatest = (counterId = null) => {
-    const candidates = Object.entries(undoBranches as Record<string, AnyRecord>).flatMap(([id, branch]) => (branch.undo || []).map((entry) => ({ ...entry, id })));
-    const entry = candidates.filter((item) => counters.some((counter) => String(counter.id) === String(item.id)) && (counterId == null || String(item.id) === String(counterId))).sort((a, b) => b.time - a.time)[0];
+    const entry = selectHistoryCandidate(undoBranches as Record<string, { undo?: AnyRecord[]; redo?: AnyRecord[] }>, counters, counterId, "undo");
     if (!entry) return;
     const counter = counters.find((item) => String(item.id) === String(entry.id));
     if (!counter) return;
@@ -682,8 +681,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     setRedoStack((current) => [...current.filter((item) => String(item.id) !== String(entry.id)), entry]);
   };
   const redoLatest = (counterId = null) => {
-    const candidates = Object.entries(undoBranches as Record<string, AnyRecord>).flatMap(([id, branch]) => (branch.redo || []).map((entry) => ({ ...entry, id })));
-    const original = candidates.filter((item) => counterId == null || String(item.id) === String(counterId)).sort((a, b) => b.time - a.time)[0];
+    const original = selectHistoryCandidate(undoBranches as Record<string, { undo?: AnyRecord[]; redo?: AnyRecord[] }>, counters, counterId, "redo");
     if (!original) return;
     const counter = counters.find((item) => String(item.id) === String(original.id));
     if (!counter) return;
@@ -735,7 +733,20 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
         if (inTrash) { trashRef.current = trashRef.current.map((item) => String(item.id) === key ? { ...result.counter, deletedAt: item.deletedAt } : item); setTrash(trashRef.current); }
         else { countersRef.current = countersRef.current.map((item) => String(item.id) === key ? result.counter : item); setCounters(countersRef.current); }
         if (result.customization) { superSettingsRef.current = { ...superSettingsRef.current, counterCustomizations: { ...superSettingsRef.current.counterCustomizations, [key]: result.customization } }; setSuperSettings(superSettingsRef.current); }
-        if (result.transition) { setHistory((log) => [...log, result.transition]); if (!inTrash) setSessionLedger((log) => [...log, result.transition]); }
+        if (result.transition) {
+          setHistory((log) => appendActivityEntry(log, result.transition));
+          if (!inTrash) {
+            setSessionLedger((log) => [...log, result.transition]);
+            setRedoStack((stack) => stack.filter((entry) => String(entry.id) !== key));
+            setUndoBranches((branches) => ({
+              ...branches,
+              [key]: {
+                undo: [...(branches[key]?.undo || []), result.transition],
+                redo: [],
+              },
+            }));
+          }
+        }
       }
       return { counter: result.counter, customization: result.customization || superSettingsRef.current.counterCustomizations?.[key] || {} };
     };

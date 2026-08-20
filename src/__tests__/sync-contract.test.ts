@@ -240,4 +240,13 @@ describe("revision-aware eligible sync contract", () => {
     expect(cloudCounter?.folderId).toBe(cloudFolder?.id);
     expect(result.workspace.items).toContainEqual(expect.objectContaining({ id: "cloud-item", counterId: cloudCounter?.id, folderId: cloudFolder?.id }));
   });
+  it("remaps unique cloud counters and workspace references when their parent collides", () => {
+    const result = mergeEligible(
+      { counters: [{ id: "device", folderId: "folder" }], folders: [{ id: "folder", name: "Device", parentId: null }], workspace: { items: [] } },
+      { counters: [{ id: "cloud", folderId: "folder" }], folders: [{ id: "folder", name: "Cloud", parentId: null }], workspace: { items: [{ id: "cloud-item", counterId: "cloud", folderId: "folder", rotation: 15 }] } },
+    );
+    const cloudFolder = result.folders.find((folder) => folder.name === "Cloud (cloud)");
+    expect(result.counters.find((counter) => counter.id === "cloud")?.folderId).toBe(cloudFolder?.id);
+    expect(result.workspace.items).toContainEqual(expect.objectContaining({ id: "cloud-item", counterId: "cloud", folderId: cloudFolder?.id, rotation: 15 }));
+  });
 });

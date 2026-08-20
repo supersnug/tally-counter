@@ -23,6 +23,7 @@ import { createImportPlan, prepareImport } from "../features/settings/backupImpo
 import { createBackup } from "../features/settings/backup";
 import { guardedRead, guardedRawRead, guardedRawWrite } from "../shared/persistence/guardedStorage";
 import { isCurrentSession, resolveConflict } from "../features/settings/sync";
+import { selectHistoryCandidate } from "../pages/countersPageWorkflows";
 
 const makeStorage = (initial: Record<string, string> = {}) => {
   const values = new Map(Object.entries(initial));
@@ -56,6 +57,74 @@ const delivery = {
 };
 
 describe("repair-cycle public behavior seams", () => {
+  const counters = [{ id: "first" }, { id: "second" }];
+
+  it("selects the newest eligible candidate globally", () => {
+    const candidate = selectHistoryCandidate(
+      {
+        first: { undo: [{ value: 1, time: 10 }] },
+        second: { undo: [{ value: 2, time: 20 }] },
+      },
+      counters,
+      null,
+      "undo",
+    );
+
+    expect(candidate).toMatchObject({ id: "second", value: 2, time: 20 });
+  });
+
+  it("restricts candidates to the selected counter", () => {
+    const candidate = selectHistoryCandidate(
+      {
+        first: { undo: [{ value: 1, time: 10 }] },
+        second: { undo: [{ value: 2, time: 20 }] },
+      },
+      counters,
+      "first",
+      "undo",
+    );
+
+    expect(candidate).toMatchObject({ id: "first", value: 1, time: 10 });
+  });
+
+  it("selects from the requested redo branch", () => {
+    const candidate = selectHistoryCandidate(
+      {
+        first: { undo: [{ value: 1, time: 30 }], redo: [{ value: 3, time: 40 }] },
+        second: { redo: [{ value: 2, time: 20 }] },
+      },
+      counters,
+      null,
+      "redo",
+    );
+
+    expect(candidate).toMatchObject({ id: "first", value: 3, time: 40 });
+  });
+
+  it("excludes candidates whose counter is no longer available", () => {
+    const candidate = selectHistoryCandidate(
+      {
+        missing: { undo: [{ value: 9, time: 99 }] },
+        first: { undo: [{ value: 1, time: 10 }] },
+      },
+      counters,
+      null,
+      "undo",
+    );
+
+    expect(candidate).toMatchObject({ id: "first", value: 1, time: 10 });
+  });
+
+  it("resolves equal-time candidates deterministically", () => {
+    const branches = {
+      first: { undo: [{ value: 1, time: 10 }] },
+      second: { undo: [{ value: 2, time: 10 }] },
+    };
+
+    expect(selectHistoryCandidate(branches, counters, null, "undo")).toMatchObject({ id: "first" });
+    expect(selectHistoryCandidate(branches, counters, null, "undo")).toMatchObject({ id: "first" });
+  });
+
   it("rejects revoked sessions and stale acknowledgements independently", () => {
     expect(isCurrentSession({ sessionGeneration: 2, baseRevision: 4 }, 2, 4)).toBe(true);
     expect(isCurrentSession({ sessionGeneration: 1, baseRevision: 4 }, 2, 4)).toBe(false);
