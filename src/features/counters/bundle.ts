@@ -19,7 +19,7 @@
 import { sanitize, TRASH_LIFETIME, type AnyRecord } from "./model";
 import { validateSuperCustomization } from "../tally-super/validator";
 
-export type CounterBundle = { core: AnyRecord; script?: AnyRecord; customization?: AnyRecord; retainedUntil?: number; deletedAt?: number };
+export type CounterBundle = { core: AnyRecord; bundleId: string; script?: AnyRecord; customization?: AnyRecord; retainedUntil?: number; deletedAt?: number };
 export type BundleRepositoryState = { active: AnyRecord[]; retained: AnyRecord[]; scripts: AnyRecord; customizations: AnyRecord };
 export const BUNDLE_STORAGE_KEY = "tally-counter-bundle";
 export const BUNDLE_VERSION = 1;
@@ -77,7 +77,7 @@ export function createBundleRepository(initial: BundleRepositoryState, persist: 
     restore: (id: string) => transact((current) => {
       const retained = current.retained.find((item) => String(item.id) === id);
       if (!retained) return current;
-      const restored = restoreBundle(current.active, retained).counter;
+       const restored = restoreBundle(current.active, retained).counter as AnyRecord;
       const newId = String(restored.id);
       const scripts = { ...current.scripts };
       const customizations = { ...current.customizations };
@@ -108,17 +108,20 @@ export function createBundleRepository(initial: BundleRepositoryState, persist: 
 
 export const bundleFromCounter = (counter: AnyRecord): CounterBundle => ({
   core: sanitize(counter),
+  bundleId: String(counter.bundleId || crypto.randomUUID()),
   ...(counter.script ? { script: counter.script } : {}),
   ...(counter.customization ? { customization: counter.customization.uiCustomizations ? { ...counter.customization, uiCustomizations: validateSuperCustomization(counter.customization.uiCustomizations) } : counter.customization } : {}),
   ...(counter.deletedAt != null ? { deletedAt: Number(counter.deletedAt), retainedUntil: Number(counter.retainedUntil || Number(counter.deletedAt) + TRASH_LIFETIME) } : {}),
 });
 
-export const bundleToCounter = (bundle: CounterBundle) => ({ ...bundle.core, ...(bundle.deletedAt != null ? { deletedAt: bundle.deletedAt, retainedUntil: bundle.retainedUntil } : {}) });
+export const bundleToCounter = (bundle: CounterBundle) => ({ ...bundle.core, bundleId: bundle.bundleId, ...(bundle.deletedAt != null ? { deletedAt: bundle.deletedAt, retainedUntil: bundle.retainedUntil } : {}) });
 
 export function enterTrash(counter: AnyRecord, now = Date.now()) {
   const deletedAt = now;
+  const bundleId = String(counter.bundleId || crypto.randomUUID());
   return {
-    ...bundleToCounter({ ...bundleFromCounter(counter), deletedAt, retainedUntil: deletedAt + TRASH_LIFETIME }),
+    ...bundleToCounter({ ...bundleFromCounter({ ...counter, bundleId }), bundleId, deletedAt, retainedUntil: deletedAt + TRASH_LIFETIME }),
+    bundleId,
     ...(counter.script ? { script: counter.script } : {}),
     ...(counter.customization ? { customization: counter.customization } : {}),
   };
@@ -129,10 +132,12 @@ export function expireTrash(items: AnyRecord[], now = Date.now()) {
 }
 
 export function restoreBundle(items: AnyRecord[], counter: AnyRecord) {
-  const { deletedAt, retainedUntil, ...restored } = counter;
+  const { deletedAt, retainedUntil, bundleId, ...restoredFields } = counter;
+  const restored: AnyRecord = { ...restoredFields, bundleId };
   if (!items.some((item) => String(item.id) === String(restored.id))) return { counter: restored, collision: false };
   const id = `${restored.id}-restored-${crypto.randomUUID()}`;
-  return { counter: { ...restored, id }, collision: true };
+  const collision = { ...restored, id };
+  return { counter: collision, collision: true };
 }
 
 export function permanentDelete(items: AnyRecord[], ids: Iterable<string>) {

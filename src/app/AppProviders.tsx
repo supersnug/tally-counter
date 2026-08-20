@@ -19,12 +19,18 @@
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
+import { allowlistedAnalyticsPayload } from "../lib/analytics";
+
+const safeAnalyticsEvent = (event: { type: 'pageview'; url: string }) => {
+  const route = new URL(event.url, window.location.origin).pathname;
+  return { ...event, url: allowlistedAnalyticsPayload("route_view", route).route };
+};
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
-      <Analytics />
+      <Analytics beforeSend={safeAnalyticsEvent} />
       <SpeedInsights />
     </>
   );

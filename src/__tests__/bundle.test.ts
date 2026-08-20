@@ -18,6 +18,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { createBundleRepository, enterTrash } from "../features/counters/bundle";
+import { counterSaveTransitions } from "../pages/countersPageWorkflows";
 
 const counter = { id: "counter-1", name: "Bundle", value: 3, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, folderId: null, tags: [] };
 
@@ -33,8 +34,11 @@ describe("counter bundle lifecycle", () => {
 
     repo.enterTrash("counter-1", 100);
     expect(repo.get().retained[0]).toMatchObject({ script: { source: "add 1" }, customization: { hidden: { goal: true } } });
+    const bundleId = (repo.get().retained[0] as Record<string, unknown>).bundleId;
     repo.restore("counter-1");
-    expect(repo.get().active).toEqual([counter]);
+    expect(repo.get().active).toHaveLength(1);
+    expect(repo.get().active[0]).toMatchObject(counter);
+    expect((repo.get().active[0] as Record<string, unknown>).bundleId).toBe(bundleId);
     expect(repo.get().scripts["counter-1"].enabled).toBe(false);
     expect(repo.get().customizations["counter-1"]).toEqual({ hidden: { goal: true } });
     expect(saved).toEqual(repo.get());
@@ -46,6 +50,7 @@ describe("counter bundle lifecycle", () => {
     repo.restore("counter-1");
     const restored = repo.get().active.find((item) => item.name === counter.name);
     expect(restored?.id).toMatch(/^counter-1-restored-/);
+    expect((restored as Record<string, unknown>)?.bundleId).toBe((retained as Record<string, unknown>).bundleId);
     expect(repo.get().active.find((item) => item.name === "Active collision")).toEqual({ ...counter, name: "Active collision" });
     expect(repo.get().scripts[String(restored?.id)]).toMatchObject({ source: "Tally.add()", enabled: false });
     expect(repo.get().customizations[String(restored?.id)]).toEqual({ scale: 2 });
@@ -75,4 +80,9 @@ describe("counter bundle lifecycle", () => {
 test("enterTrash keeps linked data on the retained bundle", () => {
   const retained = enterTrash({ ...counter, script: { source: "add 1" }, customization: { scale: 2 } }, 100);
   expect(retained).toMatchObject({ script: { source: "add 1" }, customization: { scale: 2 } });
+});
+
+test("direct editor transitions retain both lifecycle and counter identities", () => {
+  const result = counterSaveTransitions({ ...counter, bundleId: "bundle-1", value: 1 }, { ...counter, bundleId: "bundle-1", value: 2 }, undefined, 100);
+  expect(result.history[0]).toMatchObject({ bundleId: "bundle-1", counterId: "counter-1", id: "counter-1", from: 1, to: 2 });
 });

@@ -110,6 +110,7 @@ import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, expireTrash, hydrateBun
 import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel } from "../features/settings/sync";
 import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 import { activityStorageKeys, cleanFolderPath, folderAncestors, folderParent, storageRecoveryMessage, unavailableStorage } from "./countersPagePolicies";
+import { counterSaveTransitions } from "./countersPageWorkflows";
 
 export function CountersPage({ theme, onThemeChange, navigateTo = (target) => window.location.assign(target), shutdownTimeoutMs = 5000, shutdownStorage = localStorage }) {
   const [startupRecovery] = useState(() => recoverStorageTransaction(window.localStorage));
@@ -859,7 +860,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       });
       appendEligibleSyncJournal(localStorage, stampJournalEntry({ operationId: crypto.randomUUID(), scope, digest: workspaceDigest(upload) }, session?.user?.id || null, sessionGeneration.current, syncRevision.current, workspaceDigest(upload), upload));
     } catch { setSyncStatus(statusLabel("Error")); }
-    setCounters(next.counters); setFolders(validateFolders(next.folders)); setTrash(next.trash); setScripts(next.scripts); setSuperSettings(next.superSettings); setPreferences(next.preferences);
+    setCounters(next.counters); setFolders(validateFolders(next.folders)); setTrash(next.trash); setScripts(next.scripts); setSuperSettings(next.superSettings as typeof superSettings); setPreferences(normalizePreferences(next.preferences));
     return true;
   };
   const save = async (draft) => {
@@ -901,23 +902,12 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       if (limitResult?.status === "accepted") setHistory((log) => appendActivityEntry(log, { ...limitResult.transition, name: clean.name, retained: true }));
     } else {
       const previous = counters.find((counter) => String(counter.id) === String(clean.id));
-      if (previous && previous.value !== clean.value) {
-        const transition = {
-          eventId: crypto.randomUUID(),
-          id: clean.id,
-          name: clean.name,
-          from: previous.value,
-          to: clean.value,
-          kind: "direct value entry",
-          time: Date.now(),
-        };
+      const transitions = counterSaveTransitions(previous, clean, limitResult?.status === "accepted" ? limitResult.transition as any : undefined);
+      if (transitions.history.length) {
+        const transition = transitions.history[0];
         setRedoStack((stack) => stack.filter((entry) => String(entry.id) !== String(clean.id)));
         setHistory((log) => appendActivityEntry(log, transition));
-        setSessionLedger((ledger) => [...ledger, transition]);
-      }
-      if (limitResult?.status === "accepted") {
-        setHistory((log) => appendActivityEntry(log, { ...limitResult.transition, name: clean.name }));
-        setSessionLedger((ledger) => [...ledger, { ...limitResult.transition, name: clean.name }]);
+        setSessionLedger((ledger) => [...ledger, ...transitions.session]);
       }
       setCounters((items) =>
         items.some((c) => c.id === clean.id)
@@ -983,10 +973,11 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
   const restoreCounter = (counter) => {
     stopScript(counter.id);
     const { counter: restored } = restoreBundle(counters, counter);
-    const oldId = String(counter.id), newId = String(restored.id);
+    const restoredRecord = restored as AnyRecord;
+    const oldId = String(counter.id), newId = String(restoredRecord.id);
     const linkedScript = counter.script || scripts[oldId];
     const linkedCustomization = counter.customization || superSettings.counterCustomizations?.[oldId];
-    const restoredCore = { ...restored };
+    const restoredCore = { ...restoredRecord };
     delete restoredCore.script;
     delete restoredCore.customization;
     const nextScripts = { ...scripts };

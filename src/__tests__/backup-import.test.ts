@@ -72,6 +72,8 @@ describe("backup import transaction", () => {
     expect(plan.state.superSettings.uiCustomizations).toEqual({ items: ["x"] });
     expect(plan.state.preferences.syncTrash).toBe(false);
     expect(plan.state.customizations).toEqual({ a: { enabled: true } });
+    expect(JSON.parse(plan.writes["tally-super"]).uiCustomizations).toEqual({ items: ["x"] });
+    expect(JSON.parse(plan.writes["tally-preferences"]).syncTrash).toBe(false);
   });
 
   it("rejects a stale destination before producing a plan", () => {

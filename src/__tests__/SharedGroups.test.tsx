@@ -19,7 +19,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { SharedCountersView } from "../features/groups/SharedGroups";
+import { GroupInvitePrompt, SharedCountersView } from "../features/groups/SharedGroups";
+import { ModalA11yManager } from "../shared/components/ModalA11yManager";
 
 const counter = (name: string) => ({
   id: crypto.randomUUID(), name, value: 0, start: 0, plusStep: 1,
@@ -79,6 +80,20 @@ test("opens shared folders and moves counters into them by dragging", async () =
 
   await user.click(folder);
   expect(screen.getByRole("heading", { name: "Project tally" })).toBeVisible();
+});
+
+test("establishes dialog semantics for activity, folder, and invitation overlays", async () => {
+  const groups = groupsModel() as any;
+  groups.invites = [{ id: "invite-1", state: "Pending", permission_preset: "count_only" }];
+  const user = userEvent.setup();
+  render(<><ModalA11yManager /><SharedCountersView groups={groups} /><GroupInvitePrompt groups={groups} /></>);
+  await user.click(screen.getByRole("button", { name: /activity/i }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name: /shared activity/i })).toHaveAttribute("aria-modal", "true"));
+  fireEvent.click(screen.getByRole("dialog", { name: /shared activity/i }).querySelector("button")!);
+  await user.click(screen.getByRole("button", { name: /new folder/i }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name: /create a folder/i })).toHaveAttribute("aria-modal", "true"));
+  fireEvent.click(screen.getByRole("dialog", { name: /create a folder/i }).querySelector("button")!);
+  await waitFor(() => expect(screen.getByRole("dialog", { name: /invited to a shared counter group/i })).toHaveAttribute("aria-modal", "true"));
 });
 
 test("keeps valid groups visible beside malformed groups and denies stale embed access without mutations", async () => {

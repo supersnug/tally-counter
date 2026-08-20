@@ -20,11 +20,12 @@ import { eligibleCloudBundles } from "../counters/bundle";
 import { validateFolders, type Folder } from "../counters/organization";
 import { DEFAULT_PREFERENCES, normalizePreferences } from "./preferences";
 import { mutateJsonJournal } from "../../shared/persistence/journal";
+import type { PersistedCounter, PersistedPreferences, PersistedRecord, PersistedScript, PersistedScripts, PersistedSuperSettings } from "./persistedTypes";
 
 export const SYNC_STATES = ["Local-only", "Loading", "Saving", "Synchronized", "Conflict", "Error"] as const;
 export type SyncState = (typeof SYNC_STATES)[number];
 
-export function eligibleWorkspace(input: { counters: any[]; trash: any[]; folders: Folder[]; preferences: any; superSettings: any; scripts: any }) {
+export function eligibleWorkspace(input: { counters: PersistedCounter[]; trash: PersistedCounter[]; folders: Folder[]; preferences: PersistedPreferences; superSettings: PersistedSuperSettings; scripts: PersistedScripts }) {
   const preferences = normalizePreferences(input.preferences);
   const eligibleCounterIds = new Set(input.counters.filter((counter) => !counter.localOnly).map((counter) => String(counter.id)));
   const sourceWorkspace = input.superSettings?.uiCustomizations;
@@ -44,7 +45,7 @@ export function eligibleWorkspace(input: { counters: any[]; trash: any[]; folder
     : {};
   const scripts = Object.fromEntries(Object.entries(input.scripts || {})
     .filter(([id]) => eligibleCounterIds.has(id))
-    .map(([id, value]: [string, any]) => [id, {
+    .map(([id, value]: [string, PersistedScript]) => [id, {
       source: typeof value?.source === "string" ? value.source : "",
       ...(value?.language ? { language: value.language === "javascript" ? "javascript" : "tallyscript" } : {}),
       ...(value?.enabled != null ? { enabled: false } : {}),
@@ -97,24 +98,26 @@ export function shouldPresentWorkspaceConflict(
   return !authoritativeCopy && hasMaterialContent(device) && hasMaterialContent(cloud) && eligibleWorkspacesDiffer(device, cloud);
 }
 
-export function splitEligibleRows(rows: any[]) {
+export function splitEligibleRows(rows: PersistedRecord[]) {
   return {
     active: rows.filter((row) => !row?.deletedAt),
     retained: rows.filter((row) => Boolean(row?.deletedAt)),
   };
 }
 
-export function preserveLocalBrowserSections(candidate: any, localCounters: any[], localTrash: any[], localScripts: Record<string, any>, localWorkspace: any) {
+export function preserveLocalBrowserSections(candidate: PersistedRecord, localCounters: PersistedCounter[], localTrash: PersistedCounter[], localScripts: PersistedScripts, localWorkspace: PersistedRecord) {
   const localIds = new Set(localCounters.map((counter) => String(counter.id)));
-  const localItems = Array.isArray(localWorkspace?.items)
-    ? localWorkspace.items.filter((item: any) => item?.type === "counter" && localIds.has(String(item.counterId)))
+  const workspace = localWorkspace as PersistedRecord;
+  const localItems = Array.isArray(workspace.items)
+    ? (workspace.items as PersistedRecord[]).filter((item) => item?.type === "counter" && localIds.has(String(item.counterId)))
     : [];
-  const candidateItems = Array.isArray(candidate.workspace?.items) ? candidate.workspace.items : [];
+  const candidateWorkspace = candidate.workspace as PersistedRecord | undefined;
+  const candidateItems = Array.isArray(candidateWorkspace?.items) ? candidateWorkspace.items as PersistedRecord[] : [];
   return {
-    active: [...localCounters, ...splitEligibleRows(candidate.counters || []).active],
-    retained: [...localTrash, ...splitEligibleRows(candidate.counters || []).retained],
-    scripts: { ...candidate.scripts, ...localScripts },
-    workspace: { ...candidate.workspace, ...(localItems.length || candidateItems.length ? { items: [...candidateItems, ...localItems] } : {}) },
+    active: [...localCounters, ...splitEligibleRows((candidate.counters as PersistedRecord[]) || []).active],
+    retained: [...localTrash, ...splitEligibleRows((candidate.counters as PersistedRecord[]) || []).retained],
+    scripts: { ...(candidate.scripts as PersistedScripts), ...localScripts },
+    workspace: { ...candidateWorkspace, ...(localItems.length || candidateItems.length ? { items: [...candidateItems, ...localItems] } : {}) },
   };
 }
 

@@ -97,6 +97,29 @@ export function SharedCountersView({ groups }: AnyRecord) {
   useEffect(() => {
     if (currentFolderId && !folders.some((folder) => folder.id === currentFolderId)) setCurrentFolderId(null);
   }, [groups.selectedGroupId, currentFolderId, folders.map((folder) => folder.id).join("|")]);
+  // Keyboard movement mirrors drag/drop while retaining the same permission
+  // and server-side atomicity checks: Left moves to the parent, Right nests
+  // in the currently open folder.
+  useEffect(() => {
+    const onFolderKeyDown = (event: KeyboardEvent) => {
+      const tile = (event.target as HTMLElement).closest<HTMLElement>(".folder-tile");
+      if (!tile || !can("settings_folder")) return;
+      const folder = folderById.get(tile.dataset.folderId || "");
+      if (!folder || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+      const destination = event.key === "ArrowLeft" ? (folder.parent_id || null) : currentFolderId;
+      if (destination === folder.id || (event.key === "ArrowRight" && !currentFolderId)) return;
+      event.preventDefault();
+      void groups.moveFolder(folder.id, destination);
+    };
+    document.addEventListener("keydown", onFolderKeyDown);
+    return () => document.removeEventListener("keydown", onFolderKeyDown);
+  }, [currentFolderId, groups, folders]);
+  useEffect(() => {
+    document.querySelectorAll<HTMLElement>(".shared-folder-grid .folder-tile").forEach((tile, index) => {
+      const folder = childFolders[index];
+      if (folder) tile.dataset.folderId = String(folder.id);
+    });
+  }, [childFolders]);
   const create = async () => {
     const name = prompt("Shared counter name");
     if (!name || !groups.selectedGroupId) return;

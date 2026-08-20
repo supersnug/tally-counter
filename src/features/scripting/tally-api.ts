@@ -28,6 +28,7 @@ export type ScriptOperation =
   | "name.set" | "color.set"
   | "super.move" | "super.scale" | "super.rotate" | "super.resize" | "super.show" | "super.hide" | "super.reset"
   | "quick-setting.add" | "quick-setting.remove";
+import { SCRIPT_OPERATION_ALIASES } from './scriptOperations';
 export type ScriptProposal = {
   invocationId: string;
   operationId: string;
@@ -211,16 +212,7 @@ export function createTallyApi(
   const mutators = new Set(["set", "exact", "jump", "add", "subtract", "reset", "start", "step", "addGoal", "remove", "clear", "setDirection", "setMinimum", "setMaximum", "setName", "setColor", "hide", "show", "move", "scale", "rotate", "resize"]);
   const operationFor = (path: string, command: string): ScriptOperation => {
     const normalized = path.replace(/^Tally\./, "");
-    const aliases: Record<string, ScriptOperation> = {
-      "value.set": "value.set", "value.exact": "value.exact", "value.jump": "value.jump", "value.add": "value.add", "value.subtract": "value.subtract", "value.reset": "value.reset", reset: "value.reset",
-      "startingValue.set": "starting.set", "steps.positive.set": "step.positive", "steps.negative.set": "step.negative",
-      "goals.add": "goal.add", "goals.remove": "goal.remove", "goals.clear": "goal.clear", "goalDirection.set": "direction.set",
-      "minimum.set": "limit.minimum.set", "minimum.remove": "limit.minimum.remove", "maximum.set": "limit.maximum.set", "maximum.remove": "limit.maximum.remove",
-      "cosmetic.preferences.name.set": "name.set", "cosmetic.preferences.color.set": "color.set",
-      "cosmetic.super.move": "super.move", "cosmetic.super.scale": "super.scale", "cosmetic.super.rotate": "super.rotate", "cosmetic.super.resize": "super.resize", "cosmetic.super.show": "super.show", "cosmetic.super.hide": "super.hide", "cosmetic.super.reset": "super.reset",
-      "cosmetic.super.quickSettings.add": "quick-setting.add", "cosmetic.super.quickSettings.remove": "quick-setting.remove",
-    };
-    const operation = aliases[normalized];
+    const operation = SCRIPT_OPERATION_ALIASES[normalized];
     if (!operation) throw new Error(`Unsupported script operation: ${path}.${command}`);
     return operation;
   };

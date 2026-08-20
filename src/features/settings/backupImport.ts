@@ -22,10 +22,16 @@ import { normalizeScriptRecords } from "../counters/operations";
 import { normalizeIdentity, validateFolders } from "../counters/organization";
 import { BUNDLE_STORAGE_KEY } from "../counters/bundle";
 import { mutateJsonJournal } from "../../shared/persistence/journal";
+import type { Folder } from "../counters/organization";
+import type { PersistedCounter, PersistedPreferences, PersistedRecord, PersistedScripts, PersistedSuperSettings } from "./persistedTypes";
+
+type ImportCandidate = PersistedRecord & { sections: PersistedRecord & { counters: PersistedCounter[]; folders: Folder[]; trash?: PersistedCounter[]; scripts?: PersistedScripts; counterCustomizations?: Record<string, PersistedRecord>; workspace?: PersistedRecord; preferences?: PersistedPreferences } };
+export type ImportState = { counters?: PersistedCounter[]; trash?: PersistedCounter[]; folders?: Folder[]; preferences?: PersistedPreferences; superSettings?: PersistedSuperSettings; scripts?: PersistedScripts; revision?: string };
+export type ImportOptions = { includeScripts?: boolean; includeCounterCustomizations?: boolean };
 
 export type ImportSession = {
   scope: BackupScope;
-  candidate: any;
+  candidate: ImportCandidate;
   revision: string;
   replacements: string[];
   excluded: string[];
@@ -36,7 +42,7 @@ export function workspaceDigest(value: unknown) {
 }
 
 export function prepareImport(raw: unknown, scope: BackupScope, revision: string): ImportSession {
-  const candidate = validateBackup(raw, scope);
+  const candidate = validateBackup(raw, scope) as ImportCandidate;
   const replacements = scope === "counters"
     ? ["active counters", "represented folders", "selected linked data"]
     : scope === "super"
@@ -84,16 +90,22 @@ export function recoverStorageTransaction(storage: Storage) {
   }
 }
 
-export function createImportPlan(current: any, session: ImportSession, options: any = {}) {
+export function createImportPlan(current: ImportState, session: ImportSession, options: ImportOptions = {}) {
+  const currentCounters = current.counters || [];
+  const trashRecords = current.trash || [];
+  const folderRecords = current.folders || [];
+  const preferences = current.preferences || {};
+  const superSettings = current.superSettings || {};
+  const scriptsRecords = current.scripts || {};
   if (current.revision && current.revision !== session.revision) throw new Error("The workspace changed while this backup was being reviewed. Review the backup again.");
   const { scope, candidate } = session;
   const sections = candidate.sections;
-  const importedCounters = scope === "counters" || scope === "all" ? sections.counters : current.counters;
-  const oldActiveIds = new Set((current.counters || []).map((item: any) => String(item.id)));
+  const importedCounters = scope === "counters" || scope === "all" ? sections.counters : currentCounters;
+  const oldActiveIds = new Set(currentCounters.map((item) => String(item.id)));
   const affectedInvocationIds = scope === "super" ? new Set<string>() : oldActiveIds;
   const mergeFolders = () => {
     if (scope === "all") return { folders: sections.folders, ids: new Map() };
-    const result = (current.folders || []).map((folder: any) => ({ ...folder }));
+    const result = folderRecords.map((folder) => ({ ...folder }));
     const normalize = (value: unknown) => normalizeIdentity(value);
     const path = (id: unknown, source: any[], seen = new Set<string>()): string => {
       if (id == null || id === "") return "";
@@ -116,17 +128,17 @@ export function createImportPlan(current: any, session: ImportSession, options: 
   };
   const folderMerge = mergeFolders();
   const folders = folderMerge.folders;
-  const counters = importedCounters.map((counter: any) => ({ ...counter, ...(scope === "counters" && counter.folderId ? { folderId: folderMerge.ids.get(String(counter.folderId)) || null } : {}) }));
-  const retainedIds = new Set((current.trash || []).map((item: any) => String(item.id)));
-  const preservedScripts = Object.fromEntries(Object.entries(current.scripts || {}).filter(([id]) => retainedIds.has(String(id))));
-  const preservedCustomizations = Object.fromEntries(Object.entries(current.superSettings?.counterCustomizations || {}).filter(([id]) => retainedIds.has(String(id))));
+  const counters = importedCounters.map((counter) => ({ ...counter, ...(scope === "counters" && counter.folderId ? { folderId: folderMerge.ids.get(String(counter.folderId)) || null } : {}) }));
+  const retainedIds = new Set(trashRecords.map((item) => String(item.id)));
+  const preservedScripts = Object.fromEntries(Object.entries(scriptsRecords).filter(([id]) => retainedIds.has(String(id))));
+  const preservedCustomizations = Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([id]) => retainedIds.has(String(id))));
   const scripts = scope === "all" ? normalizeScriptRecords(sections.scripts) : scope === "counters" && options.includeScripts ? { ...preservedScripts, ...normalizeScriptRecords(sections.scripts) } : preservedScripts;
   const customizations = scope === "all" ? sections.counterCustomizations : scope === "counters" && options.includeCounterCustomizations ? { ...preservedCustomizations, ...sections.counterCustomizations } : preservedCustomizations;
-  const superSettings = scope === "all" ? normalizeSuperSettings({ uiCustomizations: sections.workspace, counterCustomizations: customizations }) : scope === "super" ? { ...current.superSettings, uiCustomizations: sections.workspace } : { ...current.superSettings, counterCustomizations: customizations };
-  const preferences = scope === "all" || scope === "super" ? { ...current.preferences, ...sections.preferences } : current.preferences;
-  const trash = scope === "all" ? sections.trash : current.trash;
-  const state = { counters, folders, trash, scripts, customizations, superSettings, preferences };
-  return { state, affectedInvocationIds, writes: { [BUNDLE_STORAGE_KEY]: JSON.stringify({ version: 1, state: { active: counters, retained: trash, scripts, customizations } }), "tally-folders": JSON.stringify(folders), "tally-super": JSON.stringify(superSettings), "tally-preferences": JSON.stringify(preferences) } };
+  const nextSuperSettings = scope === "all" ? normalizeSuperSettings({ uiCustomizations: sections.workspace, counterCustomizations: customizations }) : scope === "super" ? { ...superSettings, uiCustomizations: sections.workspace } : { ...superSettings, counterCustomizations: customizations };
+  const nextPreferences = scope === "all" || scope === "super" ? { ...preferences, ...sections.preferences } : preferences;
+  const trash = scope === "all" ? sections.trash : trashRecords;
+  const state = { counters, folders, trash, scripts, customizations, superSettings: nextSuperSettings, preferences: nextPreferences };
+  return { state, affectedInvocationIds, writes: { [BUNDLE_STORAGE_KEY]: JSON.stringify({ version: 1, state: { active: counters, retained: trash, scripts, customizations } }), "tally-folders": JSON.stringify(folders), "tally-super": JSON.stringify(nextSuperSettings), "tally-preferences": JSON.stringify(nextPreferences) } };
 }
 
 export function commitImportPlan(storage: Storage, plan: ReturnType<typeof createImportPlan>) {

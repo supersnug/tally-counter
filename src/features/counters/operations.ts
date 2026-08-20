@@ -19,6 +19,7 @@
 import { sanitize, type AnyRecord } from "./model";
 import { validateSuperCustomization } from "../tally-super/validator";
 import type { ScriptProposal } from "../scripting/tally-api";
+import { SCRIPT_OPERATION_ARITY } from "../scripting/scriptOperations";
 
 export const ACTION_KINDS = ["positive control", "negative control", "reset", "direct value entry", "jump", "limit-induced clamp", "script-published change", "undo", "redo"] as const;
 export type CounterCommand = { type: "positive" } | { type: "negative" } | { type: "set"; value: number } | { type: "reset" } | { type: "jump"; value: number };
@@ -51,8 +52,7 @@ export function applyScriptProposal(rawCounter: AnyRecord, proposal: Partial<Scr
   const operation = proposal.operation;
   if (!operation) return { status: "rejected", counter, reason: "A typed script operation is required." };
   const args = proposal.args || [];
-  const exactArity: Record<string, number | [number, number]> = { "value.add": [0, 1], "value.subtract": [0, 1], "value.set": 1, "value.exact": 1, "value.jump": 1, "value.reset": 0, "starting.set": 1, "step.positive": 1, "step.negative": 1, "goal.add": 1, "goal.remove": 1, "goal.clear": 0, "direction.set": 1, "limit.minimum.set": 1, "limit.minimum.remove": 0, "limit.maximum.set": 1, "limit.maximum.remove": 0, "name.set": 1, "color.set": 1, "quick-setting.add": 1, "quick-setting.remove": 1, "super.hide": 1, "super.show": 1, "super.reset": 1, "super.move": 3, "super.scale": 3, "super.rotate": 2, "super.resize": 3 };
-  const arity = exactArity[operation];
+  const arity = SCRIPT_OPERATION_ARITY[operation];
   if (arity == null || (Array.isArray(arity) ? (args.length < arity[0] || args.length > arity[1]) : args.length !== arity)) return { status: "rejected", counter, reason: "Invalid script operation argument count." };
   const finiteArg = (index: number, label: string) => { const value = Number(args[index]); if (!Number.isFinite(value)) throw new Error(`${label} must be finite.`); return value; };
   let customization: AnyRecord | undefined;
@@ -85,7 +85,7 @@ export function applyScriptProposal(rawCounter: AnyRecord, proposal: Partial<Scr
   const customizationChanged = customization != null && JSON.stringify(customization) !== JSON.stringify(rawCustomization);
   if (customization?.uiCustomizations) customization.uiCustomizations = validateSuperCustomization(customization.uiCustomizations);
   if (!counterChanged && !customizationChanged) return { status: "unchanged", counter: next, customization };
-  return { status: "accepted", counter: next, customization, ...(next.value !== counter.value ? { transition: { eventId: proposal.operationId, counterId: counter.id, id: counter.id, from: counter.value, to: next.value, kind: "script-published change", time: Date.now(), operationId: proposal.operationId } } : {}) };
+  return { status: "accepted", counter: next, customization, ...(next.value !== counter.value ? { transition: { eventId: proposal.operationId, bundleId: String(counter.bundleId || counter.id), counterId: counter.id, id: counter.id, from: counter.value, to: next.value, kind: "script-published change", time: Date.now(), operationId: proposal.operationId } } : {}) };
 }
 
 const clamp = (value: number, counter: AnyRecord) => Math.max(counter.min ?? -Infinity, Math.min(counter.max ?? Infinity, value));
@@ -99,7 +99,7 @@ export function applyLimitEdit(rawCounter: AnyRecord, minimum: unknown, maximum:
   const orderedMax = min != null && max != null ? Math.max(min, max) : max;
   const next = sanitize({ ...counter, min: orderedMin, max: orderedMax });
   if (next.value === counter.value) return { status: "unchanged", counter: next };
-  return { status: "accepted", counter: next, transition: { eventId: operationId, id: counter.id, counterId: counter.id, from: counter.value, to: next.value, kind: "limit-induced clamp", time: now } };
+  return { status: "accepted", counter: next, transition: { eventId: operationId, bundleId: String(counter.bundleId || counter.id), id: counter.id, counterId: counter.id, from: counter.value, to: next.value, kind: "limit-induced clamp", time: now } };
 }
 
 export function applyCounterCommand(rawCounter: AnyRecord, command: CounterCommand, operationId: string = crypto.randomUUID(), now = Date.now()): OperationResult {
@@ -113,7 +113,7 @@ export function applyCounterCommand(rawCounter: AnyRecord, command: CounterComma
   if (!Number.isFinite(requested)) return { status: "rejected", counter, reason: "Value must be finite." };
   const value = clamp(requested, counter);
   if (value === counter.value) return { status: "unchanged", counter };
-  return { status: "accepted", counter: { ...counter, value }, transition: { eventId: operationId, counterId: counter.id, id: counter.id, from: counter.value, to: value, kind, time: now } };
+  return { status: "accepted", counter: { ...counter, value }, transition: { eventId: operationId, bundleId: String(counter.bundleId || counter.id), counterId: counter.id, id: counter.id, from: counter.value, to: value, kind, time: now } };
 }
 
 export function splitActivityEntries(raw: unknown) {

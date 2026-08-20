@@ -31,9 +31,12 @@ describe("atomic counter bundle lifecycle", () => {
   });
   it("allocates a collision identity on restore and preserves the original otherwise", () => {
     expect(restoreBundle([], enterTrash(counter)).collision).toBe(false);
-    const restored = restoreBundle([{ id: "a" }], enterTrash(counter));
+    const retained = enterTrash(counter);
+    const restored = restoreBundle([{ id: "a" }], retained);
     expect(restored.collision).toBe(true);
-    expect(restored.counter.id).not.toBe("a");
+    expect((restored.counter as Record<string, unknown>).id).not.toBe("a");
+    expect(Object.keys(restored.counter)).toContain("bundleId");
+    expect((restored.counter as Record<string, unknown>).bundleId).toBe((retained as Record<string, unknown>).bundleId);
   });
   it("excludes Local bundles and optionally retained bundles from cloud payloads", () => {
     expect(eligibleCloudBundles([{ ...counter, localOnly: true }], [{ ...counter, id: "b" }], false)).toEqual([]);
