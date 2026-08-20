@@ -107,7 +107,7 @@ import { appendEligibleSyncJournal, commitImportPlan, commitStorageAtomically, c
 import { deleteFolder, folderPath, migrateLegacyOrganization, normalizeTags, type Folder as FolderRecord, validateFolders } from "../features/counters/organization";
 import { normalizePreferences } from "../features/settings/preferences";
 import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, expireTrash, hydrateBundleState, permanentDelete, persistBundleState, restoreBundle } from "../features/counters/bundle";
-import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel, syncStatusCopy, workspaceFromCloudRecord } from "../features/settings/sync";
+import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel, syncStatusCopy, validateCloudWorkspaceCandidate, workspaceFromCloudRecord } from "../features/settings/sync";
 import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } from "./countersPagePolicies";
 import { counterSaveTransitions } from "./countersPageWorkflows";
@@ -432,15 +432,26 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
         return;
       }
       if (data) {
-        syncRevision.current = Number(data.revision) || 0;
+        let validatedCloud: ReturnType<typeof validateCloudWorkspaceCandidate>;
+        try {
+          // Validate the complete aggregate before deriving any section or
+          // allowing a partial cloud candidate to influence browser state.
+          validatedCloud = validateCloudWorkspaceCandidate(data);
+        } catch (validationError) {
+          setSyncStatus(statusLabel("Error", !navigator.onLine));
+          setOrganizationNotice(validationError instanceof Error ? validationError.message : "Cloud workspace is malformed.");
+          return false;
+        }
+        const cloudData = validatedCloud as typeof data;
+        syncRevision.current = Number(cloudData.revision) || 0;
         const localCounters = counters
           .filter((counter) => counter.localOnly)
           .map(sanitize);
         const deviceCounters = counters
           .filter((counter) => !counter.localOnly)
           .map(sanitize);
-        const cloudRows = Array.isArray(data.counters) ? data.counters : [];
-        const cloudFolders = Array.isArray(data.folders) ? validateFolders(data.folders) : [];
+        const cloudRows = cloudData.counters;
+        const cloudFolders = validateFolders(cloudData.folders);
         const cloudCounters = cloudRows
           .filter((counter) => !counter.deletedAt)
           .map((counter) => sanitize({ ...counter, localOnly: false }));
@@ -459,9 +470,9 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
             mergedTrash.push(counter);
         });
         const syncCloudTrash =
-          data.preferences?.syncTrash ?? preferences.syncTrash;
+          cloudData.preferences?.syncTrash ?? preferences.syncTrash;
         const deviceEligible = buildEligibleWorkspace({ counters, trash, folders, preferences, superSettings, scripts });
-        const cloudEligible = buildEligibleWorkspace({ counters: cloudCounters, trash: cloudTrash, folders: cloudFolders, preferences: data.preferences || preferences, superSettings: { ...superSettings, uiCustomizations: data.tally_super?.uiCustomizations || {}, counterCustomizations: data.tally_super?.counterCustomizations || {} }, scripts: data.scripts || {} });
+        const cloudEligible = buildEligibleWorkspace({ counters: cloudCounters, trash: cloudTrash, folders: cloudFolders, preferences: cloudData.preferences || preferences, superSettings: { ...superSettings, uiCustomizations: cloudData.tally_super?.uiCustomizations || {}, counterCustomizations: cloudData.tally_super?.counterCustomizations || {} }, scripts: cloudData.scripts || {} });
         const countersDiffer = !countersEqual(deviceCounters, cloudCounters);
         if (shouldBlockCloudConflict(deviceCounters.length, cloudCounters.length, countersDiffer, false) || shouldPresentWorkspaceConflict(deviceEligible, cloudEligible, authoritativeCopy)) {
           setSyncConflict({
@@ -469,9 +480,9 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
             cloudCounters: [...localCounters, ...cloudCounters],
             deviceWorkspace: deviceEligible,
             cloudWorkspace: cloudEligible,
-            cloudPreferences: data.preferences,
-            cloudSuper: data.tally_super,
-            cloudScripts: data.scripts,
+             cloudPreferences: cloudData.preferences,
+             cloudSuper: cloudData.tally_super,
+             cloudScripts: cloudData.scripts,
             cloudFolders,
             deviceFolders: folders,
             observedRevision: syncRevision.current,
@@ -492,17 +503,17 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
           // A metadata-only cloud workspace is a valid seed for an empty device.
           // Never upload the empty device projection and erase the cloud metadata.
           setFolders(cloudFolders);
-          setPreferences((current) => ({ ...current, ...(data.preferences || {}) }));
-          setSuperSettings((current) => ({ ...normalizeSuperSettings(data.tally_super || {}), counterCustomizations: data.tally_super?.counterCustomizations || current.counterCustomizations }));
-          setScripts(normalizeScriptRecords(data.scripts || {}));
+           setPreferences((current) => ({ ...current, ...(cloudData.preferences || {}) }));
+           setSuperSettings((current) => ({ ...normalizeSuperSettings(cloudData.tally_super || {}), counterCustomizations: cloudData.tally_super?.counterCustomizations || current.counterCustomizations }));
+           setScripts(normalizeScriptRecords(cloudData.scripts || {}));
         } else if (cloudCounters.length) {
-          const reconciled = reconcileCloudWorkspace({ counters: cloudCounters, scripts: data.scripts, customizations: data.tally_super?.counterCustomizations, folders: cloudFolders }, { active: counters, retained: trash, scripts, customizations: superSettings.counterCustomizations || {}, folders });
+           const reconciled = reconcileCloudWorkspace({ counters: cloudCounters, scripts: cloudData.scripts, customizations: cloudData.tally_super?.counterCustomizations, folders: cloudFolders }, { active: counters, retained: trash, scripts, customizations: superSettings.counterCustomizations || {}, folders });
           setCounters(reconciled.counters);
           setFolders(validateFolders(reconciled.folders));
-          if (data.preferences)
-            setPreferences((current) => ({ ...current, ...data.preferences }));
-          if (data.tally_super)
-            setSuperSettings({ ...normalizeSuperSettings(data.tally_super), counterCustomizations: reconciled.customizations });
+           if (cloudData.preferences)
+             setPreferences((current) => ({ ...current, ...cloudData.preferences }));
+           if (cloudData.tally_super)
+             setSuperSettings({ ...normalizeSuperSettings(cloudData.tally_super), counterCustomizations: reconciled.customizations });
           setScripts(normalizeScriptRecords(reconciled.scripts));
         } else {
           const result = await queueAndDeliverUpload(buildEligibleUpload({ counters, trash: mergedTrash, folders, preferences, superSettings, scripts }));
@@ -542,15 +553,16 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     const previous = readRaw(localStorage, BUNDLE_STORAGE_KEY) || JSON.stringify({ version: 1, state: { active: counters, retained: trash, scripts, customizations: superSettings.counterCustomizations || {} } });
     const localCounters = counters.filter((counter) => counter.localOnly);
     const localTrash = trash.filter((counter) => counter.localOnly);
-    const localScripts = Object.fromEntries(Object.entries(scripts || {}).filter(([id]) => localCounters.some((counter) => String(counter.id) === id)));
-    const localCustomizations = Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([id]) => localCounters.some((counter) => String(counter.id) === id)));
+     const localBundleIds = new Set([...localCounters, ...localTrash].map((counter) => String(counter.id)));
+     const localScripts = Object.fromEntries(Object.entries(scripts || {}).filter(([id]) => localBundleIds.has(id)));
+     const localCustomizations = Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([id]) => localBundleIds.has(id))) as AnyRecord;
     const localWorkspace = superSettings.uiCustomizations || {};
-    const browserSections = preserveLocalBrowserSections({ counters: candidate.counters, scripts: candidate.scripts || {}, workspace: candidate.workspace || {} }, localCounters, localTrash, localScripts, localWorkspace);
+     const browserSections = preserveLocalBrowserSections({ counters: candidate.counters, scripts: candidate.scripts || {}, counterCustomizations: candidate.counterCustomizations || {}, workspace: candidate.workspace || {} }, localCounters, localTrash, localScripts, localWorkspace, localCustomizations);
     const nextCounters = browserSections.active;
     const nextTrash = browserSections.retained;
     const nextScripts = browserSections.scripts;
     const nextWorkspace = browserSections.workspace;
-    const nextCustomizations = { ...(candidate.counterCustomizations || {}), ...localCustomizations };
+     const nextCustomizations = browserSections.customizations;
     const nextAggregate = JSON.stringify({ version: 1, state: { active: nextCounters, retained: nextTrash, scripts: nextScripts, customizations: nextCustomizations } });
     const workspaceWrites = [
       { key: "tally-folders", previous: readRaw(localStorage, "tally-folders"), candidate: JSON.stringify(candidate.folders || folders) },
@@ -566,7 +578,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       localStorage.setItem("tally-sync-conflict-intent", JSON.stringify({ operationId: conflictOperationId, revision: syncConflict.observedRevision || syncRevision.current, aggregate: nextAggregate, createdAt: Date.now() }));
     } catch { conflictOperationId = crypto.randomUUID(); }
     const result = await commitConflictAtomically(localStorage, BUNDLE_STORAGE_KEY, previous, nextAggregate, async () => {
-      const upload = buildEligibleUpload({ counters: nextCounters, trash: nextTrash, folders: candidate.folders || folders, preferences: candidate.preferences || preferences, superSettings: { ...superSettings, uiCustomizations: nextWorkspace, counterCustomizations: nextCustomizations }, scripts: nextScripts });
+       const upload = buildEligibleUpload({ counters: nextCounters, trash: nextTrash, folders: candidate.folders || folders, preferences: candidate.preferences || preferences, superSettings: { ...superSettings, uiCustomizations: nextWorkspace, counterCustomizations: nextCustomizations as AnyRecord }, scripts: nextScripts as AnyRecord });
       return supabase.rpc("update_user_data_revision", { expected_revision: syncConflict.observedRevision || syncRevision.current, operation_id: conflictOperationId, ...upload });
     }, workspaceWrites);
     if (result.state !== "acknowledged") { setSyncStatus(result.state === "unknown" ? statusLabel("Saving", !navigator.onLine) : statusLabel("Error")); return; }

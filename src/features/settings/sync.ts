@@ -68,6 +68,8 @@ export const buildEligibleWorkspace = eligibleWorkspace;
 /** Validate a complete remote projection before any page state is changed. */
 export function validateCloudWorkspaceCandidate(data: any) {
   if (!data || typeof data !== "object" || !Array.isArray(data.counters) || !Array.isArray(data.folders) || !data.preferences || typeof data.preferences !== "object" || Array.isArray(data.preferences)) throw new Error("Cloud workspace is malformed.");
+  if (data.tally_super != null && (typeof data.tally_super !== "object" || Array.isArray(data.tally_super))) throw new Error("Cloud customization section is malformed.");
+  if (data.tally_super?.uiCustomizations != null && (typeof data.tally_super.uiCustomizations !== "object" || Array.isArray(data.tally_super.uiCustomizations))) throw new Error("Cloud workspace customization is malformed.");
   const preferenceChoices: Record<string, unknown> = { density: ["compact", "comfortable", "spacious"], columns: ["auto", "2", "3", "4"], numberSize: ["small", "standard", "large"], theme: ["light", "dark"] };
   for (const [key, choices] of Object.entries(preferenceChoices)) if (data.preferences[key] != null && !(choices as unknown[]).includes(data.preferences[key])) throw new Error("Cloud preferences are malformed.");
   for (const key of ["showBounds", "animations", "trashEnabled", "syncTrash"]) if (data.preferences[key] != null && typeof data.preferences[key] !== "boolean") throw new Error("Cloud preferences are malformed.");
@@ -131,8 +133,8 @@ export function splitEligibleRows(rows: PersistedRecord[]) {
   };
 }
 
-export function preserveLocalBrowserSections(candidate: PersistedRecord, localCounters: PersistedCounter[], localTrash: PersistedCounter[], localScripts: PersistedScripts, localWorkspace: PersistedRecord) {
-  const localIds = new Set(localCounters.map((counter) => String(counter.id)));
+export function preserveLocalBrowserSections(candidate: PersistedRecord, localCounters: PersistedCounter[], localTrash: PersistedCounter[], localScripts: PersistedScripts, localWorkspace: PersistedRecord, localCustomizations: PersistedRecord = {}) {
+  const localIds = new Set([...localCounters, ...localTrash].map((counter) => String(counter.id)));
   const workspace = localWorkspace as PersistedRecord;
   const localItems = Array.isArray(workspace.items)
     ? (workspace.items as PersistedRecord[]).filter((item) => item?.type === "counter" && localIds.has(String(item.counterId)))
@@ -143,6 +145,7 @@ export function preserveLocalBrowserSections(candidate: PersistedRecord, localCo
     active: [...localCounters, ...splitEligibleRows((candidate.counters as PersistedRecord[]) || []).active],
     retained: [...localTrash, ...splitEligibleRows((candidate.counters as PersistedRecord[]) || []).retained],
     scripts: { ...(candidate.scripts as PersistedScripts), ...localScripts },
+    customizations: { ...((candidate.counterCustomizations as PersistedRecord) || {}), ...localCustomizations },
     workspace: { ...candidateWorkspace, ...(localItems.length || candidateItems.length ? { items: [...candidateItems, ...localItems] } : {}) },
   };
 }

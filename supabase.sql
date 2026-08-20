@@ -466,3 +466,98 @@ begin
   end if;
 end;
 $$;
+
+-- Reference snapshot only: supabase/migrations/ is the sole deployment authority.
+-- Keep this reference schema aligned with the ordered migration chain. Personal
+-- synchronization uses a revisioned aggregate and an explicit folder section.
+alter table public.user_data
+  add column if not exists revision bigint not null default 0,
+  add column if not exists folders jsonb not null default '[]'::jsonb;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'user_data_revision_nonnegative' and conrelid = 'public.user_data'::regclass) then
+    alter table public.user_data add constraint user_data_revision_nonnegative check (revision >= 0);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'user_data_folders_array' and conrelid = 'public.user_data'::regclass) then
+    alter table public.user_data add constraint user_data_folders_array check (jsonb_typeof(folders) = 'array');
+  end if;
+end;
+$$;
+
+create unique index if not exists profiles_username_lower_idx
+  on public.profiles (lower(username)) where username is not null;
+
+create table if not exists public.user_data_operations (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  operation_id uuid not null,
+  base_revision bigint not null,
+  resulting_revision bigint not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, operation_id)
+);
+alter table public.user_data_operations enable row level security;
+drop policy if exists "Users can read their own data operations" on public.user_data_operations;
+create policy "Users can read their own data operations" on public.user_data_operations
+  for select to authenticated using ((select auth.uid()) = user_id);
+revoke all on public.user_data_operations from anon, authenticated;
+grant select on public.user_data_operations to authenticated;
+
+create or replace function public.update_user_data_revision(
+  expected_revision bigint, operation_id uuid, next_counters jsonb,
+  next_preferences jsonb, next_tally_super jsonb, next_scripts jsonb,
+  next_folders jsonb
+)
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := (select auth.uid());
+  current_revision bigint;
+  prior_revision bigint;
+begin
+  if uid is null then raise exception 'Authentication required'; end if;
+  if operation_id is null or expected_revision is null then
+    raise exception 'Revision and operation identity are required';
+  end if;
+  if next_folders is null or jsonb_typeof(next_folders) <> 'array' then
+    raise exception 'Folders must be an array';
+  end if;
+  select resulting_revision into prior_revision
+  from public.user_data_operations
+  where user_id = uid and user_data_operations.operation_id = update_user_data_revision.operation_id;
+  if prior_revision is not null then return prior_revision; end if;
+  select revision into current_revision from public.user_data where user_id = uid for update;
+  if current_revision is null then
+    if expected_revision <> 0 then raise exception 'Workspace revision conflict' using errcode = '40001'; end if;
+    insert into public.user_data(user_id, counters, preferences, tally_super, scripts, folders, revision)
+      values (uid, next_counters, next_preferences, next_tally_super, next_scripts, next_folders, 1);
+    current_revision := 1;
+  else
+    if current_revision <> expected_revision then raise exception 'Workspace revision conflict' using errcode = '40001'; end if;
+    update public.user_data set counters = next_counters, preferences = next_preferences,
+      tally_super = next_tally_super, scripts = next_scripts, folders = next_folders,
+      revision = current_revision + 1, updated_at = now() where user_id = uid;
+    current_revision := current_revision + 1;
+  end if;
+  insert into public.user_data_operations(user_id, operation_id, base_revision, resulting_revision)
+    values (uid, operation_id, expected_revision, current_revision);
+  return current_revision;
+end;
+$$;
+revoke execute on function public.update_user_data_revision(bigint, uuid, jsonb, jsonb, jsonb, jsonb, jsonb) from public, anon;
+grant execute on function public.update_user_data_revision(bigint, uuid, jsonb, jsonb, jsonb, jsonb, jsonb) to authenticated;
+
+create or replace function public.update_user_data_revision(
+  expected_revision bigint, operation_id uuid, next_counters jsonb,
+  next_preferences jsonb, next_tally_super jsonb, next_scripts jsonb
+)
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare existing_folders jsonb;
+begin
+  select coalesce(folders, '[]'::jsonb) into existing_folders
+  from public.user_data where user_id = (select auth.uid());
+  return public.update_user_data_revision(expected_revision, operation_id, next_counters,
+    next_preferences, next_tally_super, next_scripts, coalesce(existing_folders, '[]'::jsonb));
+end;
+$$;
+revoke execute on function public.update_user_data_revision(bigint, uuid, jsonb, jsonb, jsonb, jsonb) from public, anon;
+grant execute on function public.update_user_data_revision(bigint, uuid, jsonb, jsonb, jsonb, jsonb) to authenticated;

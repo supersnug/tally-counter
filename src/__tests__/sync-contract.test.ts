@@ -97,10 +97,12 @@ describe("revision-aware eligible sync contract", () => {
     const rows = splitEligibleRows([{ id: "active" }, { id: "retained", deletedAt: 1 }]);
     expect(rows.active).toHaveLength(1);
     expect(rows.retained).toHaveLength(1);
-    const result = preserveLocalBrowserSections({ counters: [{ id: "cloud" }], scripts: { cloud: { source: "c" } }, workspace: { items: [{ type: "counter", counterId: "cloud" }] } }, [{ id: "local", localOnly: true }], [{ id: "local-trash", localOnly: true, deletedAt: 1 }], { local: { source: "private" } }, { items: [{ type: "counter", counterId: "local" }] });
+    const result = preserveLocalBrowserSections({ counters: [{ id: "cloud" }], scripts: { cloud: { source: "c" } }, counterCustomizations: { cloud: { color: "blue" } }, workspace: { items: [{ type: "counter", counterId: "cloud" }] } }, [{ id: "local", localOnly: true }], [{ id: "local-trash", localOnly: true, deletedAt: 1 }], { local: { source: "private" }, "local-trash": { source: "retained-private" } }, { items: [{ type: "counter", counterId: "local" }] }, { local: { accent: "red" }, "local-trash": { accent: "orange" } });
     expect(result.active.map((counter) => counter.id)).toEqual(["local", "cloud"]);
     expect(result.retained.map((counter) => counter.id)).toEqual(["local-trash"]);
     expect(result.scripts).toHaveProperty("local");
+    expect(result.scripts).toHaveProperty("local-trash");
+    expect(result.customizations).toEqual({ cloud: { color: "blue" }, local: { accent: "red" }, "local-trash": { accent: "orange" } });
     expect(result.workspace.items).toContainEqual({ type: "counter", counterId: "local" });
   });
   it("deduplicates journal retries by operation identity and labels offline state", () => {
@@ -165,6 +167,10 @@ describe("revision-aware eligible sync contract", () => {
   it("rejects malformed cloud links before projection", () => {
     expect(() => validateCloudWorkspaceCandidate({ counters: [{ id: "c", name: "C", value: 0, start: 0, goals: [] }], folders: [], preferences: {}, scripts: { c: { language: "tallyscript", source: "" } }, tally_super: { counterCustomizations: { missing: {} } } })).toThrow(/link/);
     expect(validateCloudWorkspaceCandidate({ counters: [{ id: "c", name: "C", value: 0, start: 0, goals: [] }], folders: [], preferences: {}, scripts: { c: { language: "tallyscript", source: "" } }, tally_super: { counterCustomizations: {} } }).counters).toHaveLength(1);
+  });
+  it("rejects malformed aggregate sections before cloud derivation", () => {
+    expect(() => validateCloudWorkspaceCandidate({ counters: [], folders: [], preferences: {}, tally_super: [] })).toThrow(/customization section/);
+    expect(() => validateCloudWorkspaceCandidate({ counters: [], folders: [], preferences: {}, tally_super: { uiCustomizations: [] } })).toThrow(/workspace customization/);
   });
   it("rolls every workspace key back after a later section write or cloud failure", async () => {
     const target = storage();
