@@ -56,7 +56,7 @@ function ValueChart({ entries, counter }: AnyRecord) {
   </div>;
 }
 
-export function HistoryModal({ counters, history, redoStack = [], selectedId, onSelectedId, onUndo, onRedo, onClear, onClose, quarantineCount = 0, onDeleteQuarantine, onExportQuarantine, persistenceStatus = "" }: AnyRecord) {
+export function HistoryModal({ counters, history, redoStack = [], selectedId, onSelectedId, onUndo, onRedo, onClear, onClearAll, onClose, quarantineCount = 0, onDeleteQuarantine, onExportQuarantine, persistenceStatus = "" }: AnyRecord) {
   const counter = counters.find((item) => String(item.id) === String(selectedId)) || counters[0];
   const entries = counter
     ? history.filter((entry) => String(entry.id) === String(counter.id)).sort((a, b) => b.time - a.time)
@@ -84,7 +84,7 @@ export function HistoryModal({ counters, history, redoStack = [], selectedId, on
       </> : <div className="history-empty"><History /><b>No counters yet</b><span>Create a counter to start recording local history.</span></div>}
       {persistenceStatus && <div role="status" className="history-recovery">{persistenceStatus}</div>}
       {quarantineCount > 0 && <div role="status" className="history-recovery"><b>{quarantineCount} malformed activity entries quarantined.</b><button type="button" onClick={onExportQuarantine}>Export recovery data</button><button type="button" onClick={onDeleteQuarantine}>Delete quarantine</button></div>}
-      <div className="modal-footer"><button className="cancel" type="button" disabled={!entries.length} onClick={() => onClear(counter?.id)}><RotateCcw /> Clear counter history</button><button className="save" type="button" onClick={onClose}>Done</button></div>
+      <div className="modal-footer"><button className="cancel" type="button" disabled={!entries.length} onClick={() => onClear(counter?.id)}><RotateCcw /> Clear counter history</button><button className="cancel" type="button" disabled={!history.length} onClick={onClearAll}><RotateCcw /> Delete all history</button><button className="save" type="button" onClick={onClose}>Done</button></div>
     </div>
   </div>;
 }

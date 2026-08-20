@@ -85,6 +85,7 @@ import { TrashModal } from "../features/trash/TrashModal";
 import { StatsModal } from "../features/stats/StatsModal";
 import { buildStatisticResetBaseline } from "../features/stats/sessionLedger";
 import { HistoryModal } from "../features/history/HistoryModal";
+import { deleteAllHistory, deleteHistoryForCounter } from "../features/history/historyActions";
 import { AppSettings } from "../features/settings/AppSettings";
 import {
   CopySharePrompt,
@@ -229,7 +230,9 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
   const [scripts, setScripts] = useState<AnyRecord>(() => {
     try {
       const saved = readJson(localStorage, "tally-scripts", {}, (value): value is AnyRecord => Boolean(value && typeof value === "object" && !Array.isArray(value)));
-      return normalizeScriptRecords(saved);
+       return Object.fromEntries(
+         Object.entries(normalizeScriptRecords(saved)).map(([key, script]) => [key, { ...script, enabled: false }]),
+       );
     } catch {
       return {};
     }
@@ -319,10 +322,13 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       const now = Date.now();
       const expired = new Set(trashRef.current.filter((item) => Number(item.retainedUntil || Number(item.deletedAt) + TRASH_LIFETIME) <= now).map((item) => String(item.id)));
       if (!expired.size) return;
-      expired.forEach((id) => stopScript(id));
-      setTrash((items) => expireTrash(items, now));
-      setScripts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !expired.has(String(id)))));
-      setSuperSettings((current) => ({ ...current, counterCustomizations: Object.fromEntries(Object.entries(current.counterCustomizations || {}).filter(([id]) => !expired.has(String(id)))) }));
+       expired.forEach((id) => stopScript(id));
+       commitBundleState({
+         active: countersRef.current,
+         retained: expireTrash(trashRef.current, now),
+         scripts: Object.fromEntries(Object.entries(scripts).filter(([id]) => !expired.has(String(id)))),
+         customizations: Object.fromEntries(Object.entries(superSettingsRef.current.counterCustomizations || {}).filter(([id]) => !expired.has(String(id)))),
+       });
     };
     purge();
     const timer = setInterval(purge, 1000);
@@ -471,7 +477,21 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
           return false;
         }
         if (syncCloudTrash) setTrash(mergedTrash);
-        if (cloudCounters.length) {
+        const cloudOnlyMetadata = cloudCounters.length === 0 && deviceEligible.counters.length === 0 && (
+          cloudEligible.folders.length > 0 ||
+          Object.keys(cloudEligible.preferences || {}).some((key) => JSON.stringify((cloudEligible.preferences as AnyRecord)[key]) !== JSON.stringify((deviceEligible.preferences as AnyRecord)[key])) ||
+          Object.keys(cloudEligible.workspace || {}).length > 0 ||
+          Object.keys(cloudEligible.scripts || {}).length > 0 ||
+          Object.keys(cloudEligible.counterCustomizations || {}).length > 0
+        );
+        if (cloudOnlyMetadata) {
+          // A metadata-only cloud workspace is a valid seed for an empty device.
+          // Never upload the empty device projection and erase the cloud metadata.
+          setFolders(cloudFolders);
+          setPreferences((current) => ({ ...current, ...(data.preferences || {}) }));
+          setSuperSettings((current) => ({ ...normalizeSuperSettings(data.tally_super || {}), counterCustomizations: data.tally_super?.counterCustomizations || current.counterCustomizations }));
+          setScripts(normalizeScriptRecords(data.scripts || {}));
+        } else if (cloudCounters.length) {
           const reconciled = reconcileCloudWorkspace({ counters: cloudCounters, scripts: data.scripts, customizations: data.tally_super?.counterCustomizations, folders: cloudFolders }, { active: counters, retained: trash, scripts, customizations: superSettings.counterCustomizations || {}, folders });
           setCounters(reconciled.counters);
           setFolders(validateFolders(reconciled.folders));
@@ -692,7 +712,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
         if (inTrash) { trashRef.current = trashRef.current.map((item) => String(item.id) === key ? { ...result.counter, deletedAt: item.deletedAt } : item); setTrash(trashRef.current); }
         else { countersRef.current = countersRef.current.map((item) => String(item.id) === key ? result.counter : item); setCounters(countersRef.current); }
         if (result.customization) { superSettingsRef.current = { ...superSettingsRef.current, counterCustomizations: { ...superSettingsRef.current.counterCustomizations, [key]: result.customization } }; setSuperSettings(superSettingsRef.current); }
-        if (result.transition) { setHistory((log) => [...log, result.transition]); setSessionLedger((log) => [...log, result.transition]); }
+        if (result.transition) { setHistory((log) => [...log, result.transition]); if (!inTrash) setSessionLedger((log) => [...log, result.transition]); }
       }
       return { counter: result.counter, customization: result.customization || superSettingsRef.current.counterCustomizations?.[key] || {} };
     };
@@ -735,15 +755,6 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       });
     return { background: true };
   };
-
-  useEffect(() => {
-    setScripts((current) => {
-      const stopped = Object.fromEntries(
-        Object.entries(current).map(([key, script]) => [key, { ...script, enabled: false }]),
-      );
-      return stopped;
-    });
-  }, []);
 
   useEffect(
     () => () => {
@@ -946,6 +957,13 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       tags: [],
     });
   };
+  const commitBundleState = (next: { active: AnyRecord[]; retained: AnyRecord[]; scripts: AnyRecord; customizations: AnyRecord }) => {
+    persistBundleState(localStorage, next);
+    setCounters(next.active);
+    setTrash(next.retained);
+    setScripts(normalizeScriptRecords(next.scripts));
+    setSuperSettings((current) => ({ ...current, counterCustomizations: next.customizations }));
+  };
   const removeCounter = (counter) => {
     // Invalidate queued callbacks before moving or removing the bundle.
     stopScript(counter.id);
@@ -953,13 +971,14 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       setPendingPermanentDelete(counter);
       return;
     }
-    setCounters((items) => items.filter((item) => item.id !== counter.id));
-    setTrash((items) => [
-      enterTrash({ ...counter, script: scripts[String(counter.id)], customization: superSettings.counterCustomizations?.[String(counter.id)] }),
-      ...items.filter((item) => item.id !== counter.id),
-    ]);
-    setScripts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => String(id) !== String(counter.id))));
-    setSuperSettings((current) => ({ ...current, counterCustomizations: Object.fromEntries(Object.entries(current.counterCustomizations || {}).filter(([id]) => String(id) !== String(counter.id))) }));
+    const id = String(counter.id);
+    const retained = enterTrash({ ...counter, script: scripts[id], customization: superSettings.counterCustomizations?.[id] });
+    commitBundleState({
+      active: counters.filter((item) => String(item.id) !== id),
+      retained: [retained, ...trash.filter((item) => String(item.id) !== id)],
+      scripts: Object.fromEntries(Object.entries(scripts).filter(([key]) => key !== id)),
+      customizations: Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([key]) => key !== id)),
+    });
   };
   const restoreCounter = (counter) => {
     stopScript(counter.id);
@@ -970,37 +989,23 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     const restoredCore = { ...restored };
     delete restoredCore.script;
     delete restoredCore.customization;
-    setTrash((items) => items.filter((item) => String(item.id) !== oldId));
-    setCounters((items) => [
-      ...items,
-      restoredCore,
-    ]);
-    setScripts((current) => {
-      const next = { ...current };
-      delete next[oldId];
-      if (linkedScript) next[newId] = { ...linkedScript, enabled: false };
-      return next;
-    });
-    setSuperSettings((current) => {
-      const next = { ...current, counterCustomizations: { ...(current.counterCustomizations || {}) } };
-      delete next.counterCustomizations[oldId];
-      if (linkedCustomization) next.counterCustomizations[newId] = linkedCustomization;
-      return next;
-    });
+    const nextScripts = { ...scripts };
+    delete nextScripts[oldId];
+    if (linkedScript) nextScripts[newId] = { ...linkedScript, enabled: false };
+    const nextCustomizations = { ...(superSettings.counterCustomizations || {}) };
+    delete nextCustomizations[oldId];
+    if (linkedCustomization) nextCustomizations[newId] = linkedCustomization;
+    commitBundleState({ active: [...counters, restoredCore], retained: trash.filter((item) => String(item.id) !== oldId), scripts: nextScripts, customizations: nextCustomizations });
   };
   const permanentlyDeleteTrashCounters = (deletedCounters) => {
     const ids = new Set<string>(deletedCounters.map((counter) => String(counter.id)));
     deletedCounters.forEach((counter) => stopScript(counter.id));
-    setTrash((items) => permanentDelete(items, ids));
-    setScripts((current) => Object.fromEntries(
-      Object.entries(current).filter(([id]) => !ids.has(String(id))),
-    ));
-    setSuperSettings((current) => ({
-      ...current,
-      counterCustomizations: Object.fromEntries(
-        Object.entries(current.counterCustomizations || {}).filter(([id]) => !ids.has(String(id))),
-      ),
-    }));
+    commitBundleState({
+      active: counters,
+      retained: permanentDelete(trash, ids),
+      scripts: Object.fromEntries(Object.entries(scripts).filter(([id]) => !ids.has(String(id)))),
+      customizations: Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([id]) => !ids.has(String(id)))),
+    });
   };
   const acceptCounterCopy = async (share, choices) => {
     if (typeof share.id !== "string" || !/^[1-9][0-9]*$/.test(share.id)) throw new Error("The copy request identity is malformed.");
@@ -1532,12 +1537,16 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
           onSelectedId={setHistoryCounterId}
           onUndo={undoLatest}
           onRedo={redoLatest}
-          onClear={(selectedId) => {
-            if (!selectedId || !window.confirm("Delete this counter's local history?")) return;
-            setHistory((log) => log.filter((entry) => String(entry.id) !== String(selectedId)));
-            setRedoStack((stack) => stack.filter((entry) => String(entry.id) !== String(selectedId)));
-            setUndoBranches((branches) => { const next = { ...branches }; delete next[String(selectedId)]; return next; });
-          }}
+           onClear={(selectedId) => {
+             if (!selectedId || !window.confirm("Delete this counter's local history?")) return;
+             const next = deleteHistoryForCounter(history, redoStack, undoBranches, selectedId);
+             setHistory(next.history); setRedoStack(next.redo); setUndoBranches(next.branches);
+           }}
+           onClearAll={() => {
+             if (!history.length || !window.confirm("Delete all local activity history? Counter values and session statistics will not change.")) return;
+             const next = deleteAllHistory();
+             setHistory(next.history); setRedoStack(next.redo); setUndoBranches(next.branches);
+           }}
           quarantineCount={historyQuarantine.length}
           persistenceStatus={activityPersistenceStatus}
           onDeleteQuarantine={() => setHistoryQuarantine([])}

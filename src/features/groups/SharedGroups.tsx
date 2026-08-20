@@ -194,13 +194,13 @@ export function SharedCountersView({ groups }: AnyRecord) {
         }
       };
       return language === "javascript"
-         ? import("../scripting/javascript").then(({ runJavaScript }) => runJavaScript(runtimeSource, runtimeCounter, runtimeCustomization, { signal: controller.signal, onProposal, invocationId, counterId: shared.id, authority: "group" }))
-         : runTallyScript(runtimeSource, runtimeCounter, runtimeCustomization, { signal: controller.signal, onProposal, invocationId, counterId: shared.id, authority: "group" });
+        ? import("../scripting/javascript").then(({ runJavaScript }) => runJavaScript(runtimeSource, runtimeCounter, runtimeCustomization, { signal: controller.signal, onProposal, invocationId, counterId: shared.id, authority: "group" }))
+        : runTallyScript(runtimeSource, runtimeCounter, runtimeCustomization, { signal: controller.signal, onProposal, invocationId, counterId: shared.id, authority: "group" });
     }).catch((error) => {
       if (!controller.signal.aborted) setScriptError(error instanceof Error ? error.message : "The shared script could not run.");
       throw error;
     }).finally(() => {
-       if (scriptInvocations.current.get(shared.id)?.invocationId === invocationId) { scriptControllers.current.delete(shared.id); scriptInvocations.current.delete(shared.id); setRunningScripts((current) => { const next = new Set(current); next.delete(shared.id); return next; }); }
+      if (scriptInvocations.current.get(shared.id)?.invocationId === invocationId) { scriptControllers.current.delete(shared.id); scriptInvocations.current.delete(shared.id); setRunningScripts((current) => { const next = new Set(current); next.delete(shared.id); return next; }); }
     });
   };
   if (!groups.groups.length)
@@ -229,7 +229,7 @@ export function SharedCountersView({ groups }: AnyRecord) {
             canAdd={can("add")} canSubtract={can("subtract")} canReset={can("reset")}
             canEdit={[...groups.permissions].some((key: string) => key.startsWith("settings_") || key.startsWith("scripting_") || key.startsWith("superedit_"))}
             canDelete={can("delete_counter")}
-             onChange={(_id, amount) => groups.action(shared.id, amount > 0 ? "add" : "subtract")}
+             onChange={(_id, amount) => groups.action(shared.id, amount > 0 ? "add" : "subtract", Math.abs(amount))}
              onPatch={(_id, patch) => groups.patchCounter(shared.id, patch)}
             onReset={() => groups.action(shared.id, "reset")}
              onEdit={() => setEditing({ ...shared, baseVersion: shared.version, baseFolderId: shared.folder_id || null, baseRecord: structuredClone(shared.counter_data || {}), baseCustomization: structuredClone(shared.customization || {}), baseScript: structuredClone(shared.script || null) })} onEmbed={() => { setEmbedError(""); void groups.prepareEmbedCounter(shared.id).then(setEmbedding).catch((error) => setEmbedError(error instanceof Error ? error.message : "Current group access could not be verified.")); }}

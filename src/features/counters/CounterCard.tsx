@@ -39,7 +39,7 @@ export function isComplete(c) {
   return direction === "less" ? c.value <= finalGoal : c.value >= finalGoal;
 }
 
-const counterPartStyle = (
+export const counterPartStyle = (
   customization,
   type,
   { button = false, fixed = false } = {},
@@ -117,34 +117,20 @@ export function CounterCard({
     direction === "less" ? visualValue <= goal : visualValue >= goal;
   const completedCount = goals.filter(reached).length;
   const nextGoal = goals.find((goal) => !reached(goal));
+  const boundedProgress = (value) => Math.max(0, Math.min(100, value));
+  const activeIndex = complete ? goals.length : completedCount;
   const directedProgress = (value, from, to) => {
     const distance = direction === "less" ? from - to : to - from;
     const travelled = direction === "less" ? from - value : value - from;
     if (distance <= 0) return reached(to) ? 100 : 0;
     return (travelled / distance) * 100;
   };
-  const boundedProgress = (value) => Math.max(0, Math.min(100, value));
-  const activeIndex = complete ? goals.length : completedCount;
   const firstAnchorValid = direction === "less" ? c.start >= (nextGoal ?? c.start) : c.start <= (nextGoal ?? c.start);
   const limitAnchor = direction === "less" ? c.max : c.min;
-  const activeOrigin = activeIndex > 0
-    ? goals[activeIndex - 1]
-    : firstAnchorValid
-      ? c.start
-      : limitAnchor == null
-        ? undefined
-        : limitAnchor;
-  const nextProgress =
-    nextGoal == null
-      ? 100
-       : activeOrigin == null
-         ? (reached(nextGoal) ? 100 : 0)
-         : boundedProgress(directedProgress(visualValue, activeOrigin, nextGoal));
+  const activeOrigin = activeIndex > 0 ? goals[activeIndex - 1] : firstAnchorValid ? c.start : limitAnchor == null ? undefined : limitAnchor;
+  const nextProgress = nextGoal == null ? 100 : activeOrigin == null ? (reached(nextGoal) ? 100 : 0) : boundedProgress(directedProgress(visualValue, activeOrigin, nextGoal));
   const finalProgress = boundedProgress(directedProgress(visualValue, c.start, goals.at(-1)));
-  const maximumProgress =
-    c.max == null || c.max === c.start
-      ? null
-       : boundedProgress(((visualValue - c.start) / (c.max - c.start)) * 100);
+  const maximumProgress = c.max == null || c.max === c.start ? null : boundedProgress(((visualValue - c.start) / (c.max - c.start)) * 100);
   const atMin = c.min != null && c.value <= c.min;
   const atMax = c.max != null && c.value >= c.max;
   const renderQuickSetting = (raw) => {
@@ -215,7 +201,7 @@ export function CounterCard({
         <div className="card-actions">
           <button
             data-counter-part="embed"
-            style={counterPartStyle(customization, "embed", { fixed: true })}
+            style={counterPartStyle(customization, "embed")}
             onClick={onEmbed}
             title="Embed"
           >
@@ -228,7 +214,7 @@ export function CounterCard({
           )}
           <button
             data-counter-part="reset"
-            style={counterPartStyle(customization, "reset", { fixed: true })}
+            style={counterPartStyle(customization, "reset")}
             onClick={onReset}
             disabled={!canReset}
             title="Reset"
@@ -237,7 +223,7 @@ export function CounterCard({
           </button>
           <button
             data-counter-part="settings"
-            style={counterPartStyle(customization, "settings", { fixed: true })}
+            style={counterPartStyle(customization, "settings")}
             onClick={onEdit}
             disabled={!canEdit}
             title="Settings"
@@ -246,7 +232,7 @@ export function CounterCard({
           </button>
           <button
             data-counter-part="delete"
-            style={counterPartStyle(customization, "delete", { fixed: true })}
+            style={counterPartStyle(customization, "delete")}
             onClick={onDelete}
             disabled={!canDelete}
             title="Delete"

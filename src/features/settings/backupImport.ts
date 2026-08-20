@@ -21,6 +21,7 @@ import { normalizeSuperSettings } from "../counters/model";
 import { normalizeScriptRecords } from "../counters/operations";
 import { normalizeIdentity, validateFolders } from "../counters/organization";
 import { BUNDLE_STORAGE_KEY } from "../counters/bundle";
+import { mutateJsonJournal } from "../../shared/persistence/journal";
 
 export type ImportSession = {
   scope: BackupScope;
@@ -45,9 +46,7 @@ export function prepareImport(raw: unknown, scope: BackupScope, revision: string
 }
 
 export function appendEligibleSyncJournal(storage: Storage, entry: Record<string, unknown>) {
-  const current = JSON.parse(storage.getItem("tally-sync-journal") || "[]");
-  if (!Array.isArray(current)) throw new Error("Sync journal is malformed.");
-  storage.setItem("tally-sync-journal", JSON.stringify([...current.filter((item) => item?.operationId !== entry.operationId), entry]));
+  return mutateJsonJournal<Record<string, unknown>>(storage, "tally-sync-journal", (current) => [...current.filter((item) => item.operationId !== entry.operationId), entry]);
 }
 
 export function commitStorageAtomically(storage: Storage, writes: Record<string, string>) {

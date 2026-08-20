@@ -77,8 +77,8 @@ export function AppSettings({
     if (!file) return;
     try {
       const selectedScope = scope === "counters" ? "counters" : scope === "super" ? "super" : "all";
-       const session = prepareImport(JSON.parse(await file.text()), selectedScope, destinationRevision);
-         setPendingImport({ session, compatible: session, scope, options: { includeCounterCustomizations: Boolean(session.candidate.sections.counterCustomizations), includeScripts: Boolean(session.candidate.sections.scripts) } });
+      const session = prepareImport(JSON.parse(await file.text()), selectedScope, destinationRevision);
+      setPendingImport({ session, compatible: session, scope, options: { includeCounterCustomizations: Boolean(session.candidate.sections.counterCustomizations), includeScripts: Boolean(session.candidate.sections.scripts) } });
     } catch (error) {
       setStatus(
         error instanceof SyntaxError
@@ -87,7 +87,7 @@ export function AppSettings({
       );
     } finally {
       event.target.value = "";
-       if (scope === "counters") setCounterTransferAction("");
+      if (scope === "counters") setCounterTransferAction("");
     }
   };
   return (

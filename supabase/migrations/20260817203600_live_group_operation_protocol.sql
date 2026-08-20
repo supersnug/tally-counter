@@ -221,12 +221,12 @@ create or replace function public.invite_live_group_member(
   member_permissions text[] default null, operation_id uuid default gen_random_uuid()
 )
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); recipient uuid; invite public.counter_group_invites%rowtype; prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); recipient uuid; invite public.counter_group_invites%rowtype; prior jsonb; request_fingerprint text;
 begin
   if operation_id is null then raise exception 'An operation identity is required'; end if;
   if not exists(select 1 from public.counter_groups where id=target_group and owner_id=uid) then raise exception 'Only the group owner can invite members'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'recipient',lower(trim(coalesce(recipient_identifier,''))),'preset',member_preset,'permissions',array(select distinct p from unnest(coalesce(member_permissions,array[]::text[])) p order by p)));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'invite',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'recipient',lower(trim(coalesce(recipient_identifier,''))),'preset',member_preset,'permissions',array(select distinct p from unnest(coalesce(member_permissions,array[]::text[])) p order by p)));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'invite',request_fingerprint); if prior is not null then return prior; end if;
   if member_preset not in ('full_access','settings_only','scripting_only','cosmetic_only','count_only','custom') then raise exception 'Unknown permission preset'; end if;
   if member_preset='custom' then perform private.live_group_validate_permissions(member_permissions); end if;
   select id into recipient from public.profiles where username=lower(trim(recipient_identifier));
@@ -239,49 +239,49 @@ begin
     values(target_group,uid,recipient,member_preset,case when member_preset='custom' then member_permissions end,'Pending')
     returning * into invite;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'inviteId',invite.id::text,'groupId',target_group,'recipientId',recipient,'memberPreset',member_preset,'memberPermissions',case when member_preset='custom' then member_permissions else null end);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'invite','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'invite','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,target_group,null,'invite',prior);
   return prior;
 end; $$;
 
 create or replace function public.respond_live_group_invite(invite_id bigint, accept_invite boolean, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); i public.counter_group_invites%rowtype; next_status text; prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); invite_record public.counter_group_invites%rowtype; next_status text; prior jsonb; request_fingerprint text;
 begin
-  select * into i from public.counter_group_invites where id=invite_id and recipient_id=uid for update;
-  if not found then raise exception 'Group invitation not found'; end if;
+   select * into invite_record from public.counter_group_invites where id=invite_id and recipient_id=uid for update;
+   if not found then raise exception 'Group invitation not found'; end if;
   if operation_id is null then raise exception 'An operation identity is required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('invite',invite_id,'accept',accept_invite));
-  prior:=private.live_group_recover_operation(uid,operation_id,i.group_id,null,'respond_invite',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('invite',invite_id,'accept',accept_invite));
+  prior:=private.live_group_recover_operation(uid,operation_id,invite_record.group_id,null,'respond_invite',request_fingerprint); if prior is not null then return prior; end if;
   next_status:=case when accept_invite then 'Accepted' else 'Declined' end;
-  if i.status='Pending' then
-    if accept_invite then insert into public.counter_group_members(group_id,user_id,permission_preset,custom_permissions) values(i.group_id,uid,i.permission_preset,i.custom_permissions) on conflict(group_id,user_id) do update set permission_preset=excluded.permission_preset,custom_permissions=excluded.custom_permissions; end if;
+   if invite_record.status='Pending' then
+     if accept_invite then insert into public.counter_group_members(group_id,user_id,permission_preset,custom_permissions) values(invite_record.group_id,uid,invite_record.permission_preset,invite_record.custom_permissions) on conflict(group_id,user_id) do update set permission_preset=excluded.permission_preset,custom_permissions=excluded.custom_permissions; end if;
     update public.counter_group_invites set status=next_status where id=invite_id;
-  elsif i.status<>next_status then raise exception 'Invitation is already resolved with the opposite decision';
+   elsif invite_record.status<>next_status then raise exception 'Invitation is already resolved with the opposite decision';
   else
-    prior:=jsonb_build_object('status','unchanged','inviteId',invite_id::text,'groupId',i.group_id,'operationId',operation_id);
-    insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,i.group_id,null,'respond_invite','unchanged',prior,fp);
+     prior:=jsonb_build_object('status','unchanged','inviteId',invite_id::text,'groupId',invite_record.group_id,'operationId',operation_id);
+     insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,invite_record.group_id,null,'respond_invite','unchanged',prior,request_fingerprint);
     return prior;
   end if;
-  prior:=jsonb_build_object('status',lower(next_status),'inviteId',invite_id::text,'groupId',i.group_id,'operationId',operation_id);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,i.group_id,null,'respond_invite','accepted',prior,fp);
-  perform private.live_group_record_activity(uid,operation_id,i.group_id,null,'respond_invite',prior);
+   prior:=jsonb_build_object('status',lower(next_status),'inviteId',invite_id::text,'groupId',invite_record.group_id,'operationId',operation_id);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,invite_record.group_id,null,'respond_invite','accepted',prior,request_fingerprint);
+   perform private.live_group_record_activity(uid,operation_id,invite_record.group_id,null,'respond_invite',prior);
   return prior;
 end; $$;
 
 create or replace function public.remove_live_group_member(target_group uuid, target_user uuid, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare prior jsonb; fp text;
+declare prior jsonb; request_fingerprint text;
 begin
   if operation_id is null then raise exception 'An operation identity is required'; end if;
   if target_user=(select auth.uid()) then raise exception 'Use leave_group or delete_group for owner membership'; end if;
   if not exists(select 1 from public.counter_groups where id=target_group and owner_id=(select auth.uid())) then raise exception 'Only the group owner can remove members'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'member',target_user));
-  prior:=private.live_group_recover_operation((select auth.uid()),operation_id,target_group,null,'remove_member',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'member',target_user));
+  prior:=private.live_group_recover_operation((select auth.uid()),operation_id,target_group,null,'remove_member',request_fingerprint); if prior is not null then return prior; end if;
   delete from public.counter_group_members where group_id=target_group and user_id=target_user;
   if not found then raise exception 'Active group membership required'; end if;
   prior:=jsonb_build_object('status','accepted','groupId',target_group,'userId',target_user,'operationId',operation_id);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values((select auth.uid()),operation_id,target_group,null,'remove_member','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values((select auth.uid()),operation_id,target_group,null,'remove_member','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity((select auth.uid()),operation_id,target_group,null,'remove_member',prior);
   return prior;
 end; $$;
@@ -299,17 +299,17 @@ revoke execute on function private.live_group_record_activity(uuid,uuid,uuid,uui
 
 create or replace function public.create_live_group(group_name text, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); gid uuid; prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); gid uuid; prior jsonb; request_fingerprint text;
 begin
   if uid is null then raise exception 'Authentication required'; end if;
   if operation_id is null then raise exception 'An operation identity is required'; end if;
   if group_name is null or char_length(trim(group_name)) not between 1 and 60 then raise exception 'Group name must be 1 to 60 characters'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('name',trim(group_name),'command','create_group'));
-  prior:=private.live_group_recover_operation(uid,operation_id,null,null,'create_group',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('name',trim(group_name),'command','create_group'));
+  prior:=private.live_group_recover_operation(uid,operation_id,null,null,'create_group',request_fingerprint); if prior is not null then return prior; end if;
   insert into public.counter_groups(name,owner_id) values (trim(group_name),uid) returning id into gid;
   insert into public.counter_group_members(group_id,user_id,permission_preset) values(gid,uid,'full_access');
   prior:=jsonb_build_object('status','accepted','groupId',gid,'operationId',operation_id,'name',trim(group_name));
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,null,'create_group','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,null,'create_group','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,gid,null,'create_group',jsonb_build_object('groupId',gid));
   return prior;
 end; $$;
@@ -318,11 +318,11 @@ create or replace function public.transfer_live_group_ownership(
   target_group uuid, new_owner uuid, former_owner_preset text default 'full_access', operation_id uuid default gen_random_uuid()
 )
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); prior jsonb; request_fingerprint text;
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'newOwner',new_owner,'formerPreset',former_owner_preset));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'transfer_ownership',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'newOwner',new_owner,'formerPreset',former_owner_preset));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'transfer_ownership',request_fingerprint); if prior is not null then return prior; end if;
   if uid is null then raise exception 'Authentication required'; end if;
   if not exists(select 1 from public.counter_groups where id=target_group and owner_id=uid) then raise exception 'Only the current owner can transfer ownership'; end if;
   if new_owner=uid or not exists(select 1 from public.counter_group_members where group_id=target_group and user_id=new_owner) then raise exception 'The new owner must be another active member'; end if;
@@ -332,7 +332,7 @@ begin
   if not found then raise exception 'Ownership changed; retry'; end if;
   update public.counter_group_members set permission_preset=former_owner_preset, custom_permissions=case when former_owner_preset='custom' then custom_permissions else null end where group_id=target_group and user_id=uid;
   prior:=jsonb_build_object('status','accepted','groupId',target_group,'newOwnerId',new_owner,'operationId',operation_id);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'transfer_ownership','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'transfer_ownership','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,target_group,null,'transfer_ownership',prior);
   return prior;
 end; $$;
@@ -342,19 +342,19 @@ create or replace function public.set_live_group_member_permissions(
   member_permissions text[] default null, operation_id uuid default gen_random_uuid()
 )
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); prior jsonb; request_fingerprint text;
 begin
   if uid is null or not exists(select 1 from public.counter_groups where id=target_group and owner_id=uid) then raise exception 'Only the group owner can change permissions'; end if;
   if target_user=uid then raise exception 'Owner permissions cannot be changed'; end if;
   if member_preset not in ('full_access','settings_only','scripting_only','cosmetic_only','count_only','custom') then raise exception 'Unknown permission preset'; end if;
   if member_preset='custom' then perform private.live_group_validate_permissions(member_permissions); end if;
   if operation_id is null then raise exception 'An operation identity is required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'member',target_user,'preset',member_preset,'permissions',array(select distinct p from unnest(coalesce(member_permissions,array[]::text[])) p order by p)));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'set_permissions',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'member',target_user,'preset',member_preset,'permissions',array(select distinct p from unnest(coalesce(member_permissions,array[]::text[])) p order by p)));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'set_permissions',request_fingerprint); if prior is not null then return prior; end if;
   update public.counter_group_members set permission_preset=member_preset,custom_permissions=case when member_preset='custom' then member_permissions else null end where group_id=target_group and user_id=target_user;
   if not found then raise exception 'Active group membership required'; end if;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'groupId',target_group,'userId',target_user,'permissionPreset',member_preset,'customPermissions',case when member_preset='custom' then member_permissions else null end);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'set_permissions','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'set_permissions','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,target_group,null,'set_permissions',prior);
   return prior;
 end; $$;
@@ -364,11 +364,11 @@ create or replace function public.transfer_live_group_ownership_with_permissions
   former_owner_permissions text[] default null, operation_id uuid default gen_random_uuid()
 )
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); prior jsonb; request_fingerprint text;
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'newOwner',new_owner,'formerPreset',former_owner_preset,'formerPermissions',array(select distinct p from unnest(coalesce(former_owner_permissions,array[]::text[])) p order by p)));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'transfer_ownership_with_permissions',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'newOwner',new_owner,'formerPreset',former_owner_preset,'formerPermissions',array(select distinct p from unnest(coalesce(former_owner_permissions,array[]::text[])) p order by p)));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'transfer_ownership_with_permissions',request_fingerprint); if prior is not null then return prior; end if;
   if uid is null or not exists(select 1 from public.counter_groups where id=target_group and owner_id=uid) then raise exception 'Only the current owner can transfer ownership'; end if;
   if new_owner=uid or not exists(select 1 from public.counter_group_members where group_id=target_group and user_id=new_owner) then raise exception 'The new owner must be another active member'; end if;
   if former_owner_preset='custom' then perform private.live_group_validate_permissions(former_owner_permissions); end if;
@@ -377,37 +377,37 @@ begin
   if not found then raise exception 'Ownership changed; retry'; end if;
   update public.counter_group_members set permission_preset=former_owner_preset,custom_permissions=case when former_owner_preset='custom' then former_owner_permissions else null end where group_id=target_group and user_id=uid;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'groupId',target_group,'newOwnerId',new_owner,'formerOwnerPreset',former_owner_preset,'formerOwnerPermissions',case when former_owner_preset='custom' then former_owner_permissions else null end);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'transfer_ownership_with_permissions','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'transfer_ownership_with_permissions','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,target_group,null,'transfer_ownership_with_permissions',prior);
   return prior;
 end; $$;
 
 create or replace function public.leave_live_group(target_group uuid, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); prior jsonb; request_fingerprint text;
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'command','leave_group'));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'leave_group',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'command','leave_group'));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'leave_group',request_fingerprint); if prior is not null then return prior; end if;
   if exists(select 1 from public.counter_groups where id=target_group and owner_id=uid) then raise exception 'Transfer ownership or delete the group before leaving'; end if;
   if not exists(select 1 from public.counter_group_members where group_id=target_group and user_id=uid) then raise exception 'Active group membership required'; end if;
   delete from public.counter_group_members where group_id=target_group and user_id=uid;
   prior:=jsonb_build_object('status','accepted','groupId',target_group,'operationId',operation_id);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'leave_group','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'leave_group','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,target_group,null,'leave_group',prior);
   return prior;
 end; $$;
 
 create or replace function public.delete_live_group(target_group uuid, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare prior jsonb; fp text; uid uuid := (select auth.uid());
+declare prior jsonb; request_fingerprint text; uid uuid := (select auth.uid());
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('targetGroup',target_group,'command','delete_group'));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'delete_group',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('targetGroup',target_group,'command','delete_group'));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'delete_group',request_fingerprint); if prior is not null then return prior; end if;
   if not exists(select 1 from public.counter_groups where id=target_group and owner_id=uid) then raise exception 'Only the group owner can delete this group'; end if;
   prior:=jsonb_build_object('status','accepted','groupId',target_group,'operationId',operation_id);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'delete_group','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'delete_group','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,target_group,null,'delete_group',prior);
   delete from public.counter_groups where id=target_group;
   return prior;
@@ -490,7 +490,7 @@ create or replace function public.perform_live_group_operation(
   action_permissions text[] default null
 )
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); c public.shared_counters%rowtype; r jsonb; candidate jsonb; old_goals jsonb; new_goals jsonb; key text; perm text; amount numeric; reconciled boolean := false; request_fingerprint text;
+declare uid uuid := (select auth.uid()); counter_record public.shared_counters%rowtype; operation_result jsonb; candidate jsonb; old_goals jsonb; new_goals jsonb; key text; perm text; amount numeric; reconciled boolean := false; request_fingerprint text;
 begin
   if uid is null then raise exception 'Authentication required'; end if;
   if operation_id is null then raise exception 'An operation identity is required'; end if;
@@ -528,26 +528,26 @@ begin
     perm:=command;
     if not (select private.live_group_known_permission(perm)) or not (select private.live_group_permission(target_group,perm)) then raise exception 'You do not have permission for this operation'; end if;
   end if;
-  r:=private.live_group_recover_operation(uid,operation_id,target_group,target_counter,command,request_fingerprint);
-  if r is not null then return r; end if;
+  operation_result:=private.live_group_recover_operation(uid,operation_id,target_group,target_counter,command,request_fingerprint);
+  if operation_result is not null then return operation_result; end if;
   if target_counter is null then raise exception 'A target counter is required'; end if;
-  select * into c from public.shared_counters where id=target_counter and group_id=target_group for update;
+  select * into counter_record from public.shared_counters where id=target_counter and group_id=target_group for update;
   if not found then raise exception 'Shared counter not found in this group'; end if;
   if 'folder_id'=any(changed_fields) and proposed_folder_id is not null and not exists(select 1 from public.counter_group_folders where id=proposed_folder_id and group_id=target_group) then raise exception 'Folder not found in this group'; end if;
   if changed_fields is null or exists(select 1 from unnest(changed_fields) f where f not in ('add','subtract','reset','value','start','plusStep','minusStep','min','max','goals','goalDirection','name','color','folder_id','customization','script')) then raise exception 'Unknown changed field'; end if;
-  candidate:=c.counter_data;
+  candidate:=counter_record.counter_data;
   if command='add' or command='subtract' then
     if proposed_counter ? 'amount' and (proposed_counter->>'amount') !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$' then raise exception 'Amount must be finite'; end if;
-    amount:=case when proposed_counter ? 'amount' then (proposed_counter->>'amount')::numeric else case when command='add' then (c.counter_data->>'plusStep')::numeric else (c.counter_data->>'minusStep')::numeric end end;
+     amount:=case when proposed_counter ? 'amount' then (proposed_counter->>'amount')::numeric else case when command='add' then (counter_record.counter_data->>'plusStep')::numeric else (counter_record.counter_data->>'minusStep')::numeric end end;
     if amount<0 then amount:=abs(amount); end if;
-    candidate:=jsonb_set(candidate,'{value}',to_jsonb((c.counter_data->>'value')::numeric + case when command='add' then amount else -amount end),true);
+     candidate:=jsonb_set(candidate,'{value}',to_jsonb((counter_record.counter_data->>'value')::numeric + case when command='add' then amount else -amount end),true);
   elsif command='reset' then candidate:=jsonb_set(candidate,'{value}',candidate->'start',true);
   elsif 'value'=any(changed_fields) or 'start'=any(changed_fields) or 'plusStep'=any(changed_fields) or 'minusStep'=any(changed_fields) or 'min'=any(changed_fields) or 'max'=any(changed_fields) or 'goals'=any(changed_fields) or 'goalDirection'=any(changed_fields) or 'name'=any(changed_fields) or 'color'=any(changed_fields) then
      foreach key in array changed_fields loop if key not in ('customization','script','folder_id') then candidate:=jsonb_set(candidate,array[key],proposed_counter->key,true); end if; end loop;
    end if;
   candidate:=private.normalize_live_counter(candidate);
   if 'goals'=any(changed_fields) then
-    old_goals:=private.normalize_live_counter(c.counter_data)->'goals';
+     old_goals:=private.normalize_live_counter(counter_record.counter_data)->'goals';
     new_goals:=candidate->'goals';
     if exists(
       select 1 from jsonb_array_elements(new_goals) added_goal
@@ -568,30 +568,30 @@ begin
       raise exception 'You do not have permission to remove goals';
     end if;
   end if;
-  if base_version is not null and c.version<>base_version then
+  if base_version is not null and counter_record.version<>base_version then
     foreach key in array changed_fields loop
-      if key='reset' and (c.counter_data->'value') is distinct from (base_counter->'value') then raise exception using errcode='40001',message='Overlapping counter change; reload and retry'; end if;
-      if key='folder_id' and c.folder_id is distinct from base_folder_id then raise exception using errcode='40001',message='Overlapping folder change; reload and retry'; end if;
-      if key not in ('add','subtract','reset','customization','script') and (c.counter_data->key) is distinct from (base_counter->key) then raise exception using errcode='40001',message='Overlapping counter change; reload and retry'; end if;
-      if key='customization' and c.customization is distinct from base_customization then raise exception using errcode='40001',message='Overlapping customization change; reload and retry'; end if;
-      if key='script' and c.script is distinct from base_script then raise exception using errcode='40001',message='Overlapping script change; reload and retry'; end if;
+      if key='reset' and (counter_record.counter_data->'value') is distinct from (base_counter->'value') then raise exception using errcode='40001',message='Overlapping counter change; reload and retry'; end if;
+      if key='folder_id' and counter_record.folder_id is distinct from base_folder_id then raise exception using errcode='40001',message='Overlapping folder change; reload and retry'; end if;
+      if key not in ('add','subtract','reset','customization','script') and (counter_record.counter_data->key) is distinct from (base_counter->key) then raise exception using errcode='40001',message='Overlapping counter change; reload and retry'; end if;
+      if key='customization' and counter_record.customization is distinct from base_customization then raise exception using errcode='40001',message='Overlapping customization change; reload and retry'; end if;
+      if key='script' and counter_record.script is distinct from base_script then raise exception using errcode='40001',message='Overlapping script change; reload and retry'; end if;
     end loop;
     reconciled:=true;
   end if;
   if 'script'=any(changed_fields) and (proposed_script is null or jsonb_typeof(proposed_script)<>'object' or proposed_script->>'language' not in ('tallyscript','javascript') or proposed_script->>'source' is null) then raise exception 'Invalid recorded script'; end if;
   if command in ('customization_save','quick_setting.add','quick_setting.remove') and proposed_customization is not null and jsonb_typeof(proposed_customization)<>'object' then raise exception 'Invalid customization'; end if;
-  if command in ('script_edit','script_publish') then candidate:=c.counter_data; end if;
-  if candidate is not distinct from c.counter_data and (('folder_id'=any(changed_fields) and proposed_folder_id is not distinct from c.folder_id) or not ('folder_id'=any(changed_fields))) and (('customization'=any(changed_fields) and proposed_customization is not distinct from c.customization) or not ('customization'=any(changed_fields))) and (('script'=any(changed_fields) and proposed_script is not distinct from c.script) or not ('script'=any(changed_fields))) then r:=jsonb_build_object('status','unchanged','operationId',operation_id,'counterId',target_counter,'version',c.version,'folderId',c.folder_id,'counterData',c.counter_data,'customization',c.customization,'script',c.script);
+  if command in ('script_edit','script_publish') then candidate:=counter_record.counter_data; end if;
+  if candidate is not distinct from counter_record.counter_data and (('folder_id'=any(changed_fields) and proposed_folder_id is not distinct from counter_record.folder_id) or not ('folder_id'=any(changed_fields))) and (('customization'=any(changed_fields) and proposed_customization is not distinct from counter_record.customization) or not ('customization'=any(changed_fields))) and (('script'=any(changed_fields) and proposed_script is not distinct from counter_record.script) or not ('script'=any(changed_fields))) then operation_result:=jsonb_build_object('status','unchanged','operationId',operation_id,'counterId',target_counter,'version',counter_record.version,'folderId',counter_record.folder_id,'counterData',counter_record.counter_data,'customization',counter_record.customization,'script',counter_record.script);
   else
     perform set_config('tally.action_key','live group '||command,true);
     perform set_config('tally.client_event_id',operation_id::text,true);
-    update public.shared_counters set folder_id=case when 'folder_id'=any(changed_fields) then proposed_folder_id else c.folder_id end, counter_data=case when command not in ('script_edit','script_publish','customization_save','quick_setting.add','quick_setting.remove') then candidate else c.counter_data end, customization=case when 'customization'=any(changed_fields) or command in ('customization_save','quick_setting.add','quick_setting.remove') then proposed_customization else c.customization end, script=case when 'script'=any(changed_fields) or command in ('script_edit','script_publish') then jsonb_set(coalesce(proposed_script,'{}'::jsonb),'{enabled}','false'::jsonb,true) else c.script end, updated_at=now() where id=target_counter and version=c.version;
+    update public.shared_counters set folder_id=case when 'folder_id'=any(changed_fields) then proposed_folder_id else counter_record.folder_id end, counter_data=case when command not in ('script_edit','script_publish','customization_save','quick_setting.add','quick_setting.remove') then candidate else counter_record.counter_data end, customization=case when 'customization'=any(changed_fields) or command in ('customization_save','quick_setting.add','quick_setting.remove') then proposed_customization else counter_record.customization end, script=case when 'script'=any(changed_fields) or command in ('script_edit','script_publish') then jsonb_set(coalesce(proposed_script,'{}'::jsonb),'{enabled}','false'::jsonb,true) else counter_record.script end, updated_at=now() where id=target_counter and version=counter_record.version;
     if not found then raise exception using errcode='40001',message='Concurrent group change; retry'; end if;
-    select * into c from public.shared_counters where id=target_counter;
-    r:=jsonb_build_object('status',case when reconciled then 'reconciled' else 'accepted' end,'operationId',operation_id,'counterId',target_counter,'version',c.version,'folderId',c.folder_id,'counterData',c.counter_data,'customization',c.customization,'script',c.script);
+    select * into counter_record from public.shared_counters where id=target_counter;
+    operation_result:=jsonb_build_object('status',case when reconciled then 'reconciled' else 'accepted' end,'operationId',operation_id,'counterId',target_counter,'version',counter_record.version,'folderId',counter_record.folder_id,'counterData',counter_record.counter_data,'customization',counter_record.customization,'script',counter_record.script);
   end if;
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,target_counter,command,r->>'status',r,request_fingerprint);
-  return r;
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,target_counter,command,operation_result->>'status',operation_result,request_fingerprint);
+   return operation_result;
 end; $$;
 
 do $$ declare f regprocedure; begin foreach f in array array[
@@ -624,11 +624,11 @@ begin
         'permissionPreset',m.permission_preset,'customPermissions',m.custom_permissions
       ) order by m.joined_at) from public.counter_group_members m join public.profiles p on p.id=m.user_id where m.group_id=g.id),'[]'::jsonb),
       'counters',coalesce((select jsonb_agg(jsonb_build_object(
-        'id',c.id,'version',c.version,'counterData',case when jsonb_typeof(c.counter_data)='object' then c.counter_data else '{}'::jsonb end,
-        'customization',case when c.customization is null or jsonb_typeof(c.customization)='object' then c.customization else '{}'::jsonb end,
-        'script',case when c.script is null or jsonb_typeof(c.script)='object' then jsonb_set(c.script,'{enabled}','false'::jsonb,true) else null end,
-        'folderId',c.folder_id,'updatedAt',c.updated_at
-      ) order by c.updated_at desc) from public.shared_counters c where c.group_id=g.id),'[]'::jsonb),
+        'id',counter_row.id,'version',counter_row.version,'counterData',case when jsonb_typeof(counter_row.counter_data)='object' then counter_row.counter_data else '{}'::jsonb end,
+        'customization',case when counter_row.customization is null or jsonb_typeof(counter_row.customization)='object' then counter_row.customization else '{}'::jsonb end,
+        'script',case when counter_row.script is null or jsonb_typeof(counter_row.script)='object' then jsonb_set(counter_row.script,'{enabled}','false'::jsonb,true) else null end,
+        'folderId',counter_row.folder_id,'updatedAt',counter_row.updated_at
+      ) order by counter_row.updated_at desc) from public.shared_counters counter_row where counter_row.group_id=g.id),'[]'::jsonb),
       'folders',coalesce((select jsonb_agg(jsonb_build_object('id',f.id,'parentId',f.parent_id,'name',f.name,'createdBy',f.created_by) order by f.created_at) from public.counter_group_folders f where f.group_id=g.id),'[]'::jsonb),
       'activity',coalesce((select jsonb_agg(activity_row.payload order by activity_row.created_at desc) from (
         select jsonb_build_object('source','group','id','group:'||a.id::text,'actorId',a.actor_id,'actorUsername',coalesce(ap.username,'Tally user'),'counterId',a.target_counter_id,'command',a.command,'details',case when jsonb_typeof(a.details)='object' then a.details else '{}'::jsonb end,'createdAt',a.created_at) payload,a.created_at
@@ -725,30 +725,30 @@ do $$ declare f regprocedure; begin foreach f in array array[
 
 create or replace function public.create_live_group_counter(target_group uuid, initial_counter jsonb, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare uid uuid := (select auth.uid()); cid uuid; prior jsonb; fp text;
+declare uid uuid := (select auth.uid()); cid uuid; prior jsonb; request_fingerprint text;
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
   if jsonb_typeof(initial_counter)<>'object' then raise exception 'Invalid counter data'; end if;
   initial_counter:=private.normalize_live_counter(initial_counter-'localOnly');
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'candidate',initial_counter,'command','create_counter'));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'create_counter',fp);
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'candidate',initial_counter,'command','create_counter'));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'create_counter',request_fingerprint);
   if prior is not null then return prior; end if;
   if not (select private.live_group_permission(target_group,'create_counter')) then raise exception 'You do not have permission to create counters'; end if;
   perform set_config('tally.action_key','live group create counter',true);
   perform set_config('tally.client_event_id',operation_id::text,true);
   insert into public.shared_counters(group_id,counter_data,created_by) values(target_group,initial_counter-'localOnly',uid) returning id into cid;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'counterId',cid,'version',(select version from public.shared_counters where id=cid),'counterData',(select counter_data from public.shared_counters where id=cid));
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,cid,'create_counter','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,cid,'create_counter','accepted',prior,request_fingerprint);
   return prior;
 end; $$;
 
 create or replace function public.delete_live_group_counter(target_counter uuid, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare gid uuid; prior jsonb; fp text; uid uuid := (select auth.uid());
+declare gid uuid; prior jsonb; request_fingerprint text; uid uuid := (select auth.uid());
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('targetCounter',target_counter,'command','delete_counter'));
-  prior:=private.live_group_recover_operation(uid,operation_id,null,target_counter,'delete_counter',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('targetCounter',target_counter,'command','delete_counter'));
+  prior:=private.live_group_recover_operation(uid,operation_id,null,target_counter,'delete_counter',request_fingerprint); if prior is not null then return prior; end if;
   select group_id into gid from public.shared_counters where id=target_counter;
   if gid is null then raise exception 'Shared counter not found'; end if;
   if not (select private.live_group_permission(gid,'delete_counter')) then raise exception 'You do not have permission to delete this counter'; end if;
@@ -756,17 +756,17 @@ begin
   perform set_config('tally.client_event_id',operation_id::text,true);
   delete from public.shared_counters where id=target_counter;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'counterId',target_counter);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,target_counter,'delete_counter','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,target_counter,'delete_counter','accepted',prior,request_fingerprint);
   return prior;
 end; $$;
 
 create or replace function public.move_live_group_counter(target_counter uuid, target_folder uuid default null, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare gid uuid; prior jsonb; fp text; uid uuid := (select auth.uid());
+declare gid uuid; prior jsonb; request_fingerprint text; uid uuid := (select auth.uid());
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('counter',target_counter,'folder',target_folder,'command','move_counter'));
-  prior:=private.live_group_recover_operation(uid,operation_id,null,target_counter,'move_counter',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('counter',target_counter,'folder',target_folder,'command','move_counter'));
+  prior:=private.live_group_recover_operation(uid,operation_id,null,target_counter,'move_counter',request_fingerprint); if prior is not null then return prior; end if;
   select group_id into gid from public.shared_counters where id=target_counter;
   if gid is null or (target_folder is not null and not exists(select 1 from public.counter_group_folders where id=target_folder and group_id=gid)) then raise exception 'Counter or folder not found'; end if;
   if not (select private.live_group_permission(gid,'settings_folder')) then raise exception 'You do not have permission to move counters'; end if;
@@ -774,23 +774,23 @@ begin
   perform set_config('tally.client_event_id',operation_id::text,true);
   update public.shared_counters set folder_id=target_folder,updated_at=now() where id=target_counter;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'counterId',target_counter,'folderId',target_folder);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,target_counter,'move_counter','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,target_counter,'move_counter','accepted',prior,request_fingerprint);
   return prior;
 end; $$;
 
 create or replace function public.create_live_group_folder(target_group uuid, folder_name text, target_parent uuid default null, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare fid uuid; prior jsonb; fp text; uid uuid := (select auth.uid());
+declare fid uuid; prior jsonb; request_fingerprint text; uid uuid := (select auth.uid());
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'name',trim(folder_name),'parent',target_parent,'command','create_folder'));
-  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'create_folder',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('group',target_group,'name',trim(folder_name),'parent',target_parent,'command','create_folder'));
+  prior:=private.live_group_recover_operation(uid,operation_id,target_group,null,'create_folder',request_fingerprint); if prior is not null then return prior; end if;
   if not (select private.live_group_permission(target_group,'create_folder')) then raise exception 'You do not have permission to create folders'; end if;
   if folder_name is null or char_length(trim(folder_name)) not between 1 and 60 or position('/' in folder_name)>0 then raise exception 'Invalid folder name'; end if;
   if target_parent is not null and not exists(select 1 from public.counter_group_folders where id=target_parent and group_id=target_group) then raise exception 'Parent folder not found'; end if;
   insert into public.counter_group_folders(group_id,parent_id,name,created_by) values(target_group,target_parent,trim(folder_name),(select auth.uid())) returning id into fid;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'folderId',fid);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'create_folder','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,target_group,null,'create_folder','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,target_group,null,'create_folder',prior);
   return prior;
 exception when unique_violation then raise exception 'A folder with that name already exists here';
@@ -798,11 +798,11 @@ end; $$;
 
 create or replace function public.delete_live_group_folder(target_folder uuid, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare gid uuid; prior jsonb; fp text; uid uuid := (select auth.uid());
+declare gid uuid; prior jsonb; request_fingerprint text; uid uuid := (select auth.uid());
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('targetFolder',target_folder,'command','delete_folder'));
-  prior:=private.live_group_recover_operation(uid,operation_id,null,target_folder,'delete_folder',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('targetFolder',target_folder,'command','delete_folder'));
+  prior:=private.live_group_recover_operation(uid,operation_id,null,target_folder,'delete_folder',request_fingerprint); if prior is not null then return prior; end if;
   select group_id into gid from public.counter_group_folders where id=target_folder;
   if gid is null then raise exception 'Shared folder not found'; end if;
   if not (select private.live_group_permission(gid,'delete_folder')) then raise exception 'You do not have permission to delete folders'; end if;
@@ -812,25 +812,25 @@ begin
   end if;
   delete from public.counter_group_folders where id=target_folder;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'folderId',target_folder);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,null,'delete_folder','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,null,'delete_folder','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,gid,null,'delete_folder',prior);
   return prior;
 end; $$;
 
 create or replace function public.move_live_group_folder(target_folder uuid, target_parent uuid default null, operation_id uuid default gen_random_uuid())
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare gid uuid; prior jsonb; fp text; uid uuid := (select auth.uid());
+declare gid uuid; prior jsonb; request_fingerprint text; uid uuid := (select auth.uid());
 begin
   if uid is null or operation_id is null then raise exception 'Authentication and operation identity are required'; end if;
   select group_id into gid from public.counter_group_folders where id=target_folder;
   if gid is null or target_parent=target_folder or (target_parent is not null and not exists(select 1 from public.counter_group_folders where id=target_parent and group_id=gid)) then raise exception 'Invalid folder move'; end if;
-  fp:=private.live_group_request_fingerprint(jsonb_build_object('folder',target_folder,'parent',target_parent,'command','folder_move'));
-  prior:=private.live_group_recover_operation(uid,operation_id,gid,null,'folder_move',fp); if prior is not null then return prior; end if;
+  request_fingerprint:=private.live_group_request_fingerprint(jsonb_build_object('folder',target_folder,'parent',target_parent,'command','folder_move'));
+  prior:=private.live_group_recover_operation(uid,operation_id,gid,null,'folder_move',request_fingerprint); if prior is not null then return prior; end if;
   if not (select private.live_group_permission(gid,'settings_folder')) then raise exception 'You do not have permission to move folders'; end if;
   if target_parent is not null and exists(with recursive descendants(id) as (select id from public.counter_group_folders where parent_id=target_folder union all select f.id from public.counter_group_folders f join descendants d on f.parent_id=d.id) select 1 from descendants where id=target_parent) then raise exception 'A folder cannot be moved into its descendant'; end if;
   update public.counter_group_folders set parent_id=target_parent where id=target_folder;
   prior:=jsonb_build_object('status','accepted','operationId',operation_id,'folderId',target_folder,'parentId',target_parent);
-  insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,null,'folder_move','accepted',prior,fp);
+   insert into private.live_group_operation_results(actor_id,operation_id,group_id,target_counter_id,command,status,result,request_fingerprint) values(uid,operation_id,gid,null,'folder_move','accepted',prior,request_fingerprint);
   perform private.live_group_record_activity(uid,operation_id,gid,null,'folder_move',prior);
   return prior;
 end; $$;

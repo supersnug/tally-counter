@@ -40,6 +40,8 @@ if (process.env.CI) {
 }
 const genericConfig = spawnSync("npx", ["playwright", "test", "--list", "--project=android-chrome-current"], { encoding: "utf8", env: { ...process.env, CI: "true", TALLY_DESKTOP_RELEASE_MATRIX: "false" } });
 if (genericConfig.status !== 0 || /Desktop browser release matrix is incomplete/.test(genericConfig.stderr || "")) throw new Error("Generic CI config must load without desktop browser paths.");
-const gatedConfig = spawnSync("npx", ["playwright", "test", "--list", "--project=android-chrome-current"], { encoding: "utf8", env: { ...process.env, CI: "true", TALLY_DESKTOP_RELEASE_MATRIX: "true" } });
+const negativeGateEnv = { ...process.env, CI: "true", TALLY_DESKTOP_RELEASE_MATRIX: "true" };
+for (const variable of paths) delete negativeGateEnv[variable];
+const gatedConfig = spawnSync("npx", ["playwright", "test", "--list", "--project=android-chrome-current"], { encoding: "utf8", env: negativeGateEnv });
 if (gatedConfig.status === 0 || !/Desktop browser release matrix is incomplete/.test(gatedConfig.stderr || "")) throw new Error("Desktop release gate did not reject missing browser paths.");
 console.log("Branded Chrome/Edge provisioning, adjacent-version fixture, project invocation, and CI evidence gate verified.");

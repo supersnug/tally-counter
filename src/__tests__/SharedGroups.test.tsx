@@ -16,7 +16,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { SharedCountersView } from "../features/groups/SharedGroups";
@@ -60,7 +60,10 @@ const dataTransfer = () => {
   };
 };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(async () => {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  vi.restoreAllMocks();
+});
 
 test("opens shared folders and moves counters into them by dragging", async () => {
   const groups = groupsModel() as any;
@@ -206,7 +209,7 @@ test("aggregate shutdown callback returns an awaitable completion", async () => 
   render(<SharedCountersView groups={groups} />);
   window.removeEventListener("tally-register-shutdown", listener);
   expect(callback).toBeTypeOf("function");
-  await expect(callback?.()).resolves.toEqual([]);
+  await act(async () => { await expect(callback?.()).resolves.toEqual([]); });
 });
 
 test("runs two shared counters independently and aggregate-stops the remaining one", async () => {
@@ -236,7 +239,7 @@ test("runs two shared counters independently and aggregate-stops the remaining o
   await user.click(screen.getAllByTitle("Settings")[1]);
   await user.click(screen.getByRole("button", { name: "Scripting" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Stop script" })).toBeVisible());
-  await aggregate();
+  await act(async () => { await aggregate(); });
   expect(groups.action).toHaveBeenCalledWith(groups.selectedCounters[1].id, "scripting_ts", { enabled: false });
   window.removeEventListener("tally-register-shutdown", listener);
 });
@@ -289,7 +292,7 @@ test("permission revocation before a proposal stops the invocation with guidance
   await user.click(screen.getByTitle("Settings")); await user.click(screen.getByRole("button", { name: "Scripting" }));
   await user.click(screen.getByRole("button", { name: "Run script" }));
   groups.permissions = new Set(); rerender(<SharedCountersView groups={groups} />);
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
    expect(groups.action).not.toHaveBeenCalledWith(groups.selectedCounters[0].id, "scripting_ts", { enabled: false });
   expect(groups.scriptOperation).not.toHaveBeenCalled();
 });

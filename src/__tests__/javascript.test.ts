@@ -113,4 +113,5 @@ describe("sandboxed JavaScript", () => {
     await expect(execution).rejects.toThrow("Script stopped");
     expect(updates.at(-1)).toBeGreaterThan(1);
   });
+
 });

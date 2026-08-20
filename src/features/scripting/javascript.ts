@@ -102,6 +102,12 @@ export async function runJavaScript(
     if (publicationFailure) throw publicationFailure;
     if (stopped) throw new JavaScriptSandboxError("Script stopped.");
   };
+  const drainPendingJobs = () => {
+    while (runtime.hasPendingJob()) {
+      const jobs = runtime.executePendingJobs();
+      if ("error" in jobs) jobs.error.dispose();
+    }
+  };
   const { Tally, result, variables, replaceState } = createTallyApi(counter, customization, (proposal) => { enqueueProposal(proposal); });
 
   const expose = (target: QuickJSHandle, value: Record<string, any>) => {
@@ -208,22 +214,26 @@ export async function runJavaScript(
     const initialJobs = runtime.executePendingJobs();
     if ("error" in initialJobs) initialJobs.error.dispose();
     const resolved = await resolution;
-    await drainPublications();
+    drainPendingJobs();
     evaluation.value.dispose();
+    let resolvedError: JavaScriptSandboxError | undefined;
     if ("error" in resolved) {
       const details = context.dump(resolved.error);
       resolved.error.dispose();
       const interrupted =
         stopped || /interrupted/i.test(details?.message || "");
-      throw new JavaScriptSandboxError(
+      resolvedError = new JavaScriptSandboxError(
         interrupted
           ? stopped
             ? "Script stopped."
             : "Script stopped after using too much uninterrupted CPU time. Add await Tally.sleep(...) inside long-running loops."
           : details?.message || "JavaScript execution failed.",
       );
+    } else {
+      resolved.value.dispose();
     }
-    resolved.value.dispose();
+    await drainPublications();
+    if (resolvedError) throw resolvedError;
     if (!options.onProposal) options.onUpdate?.(structuredClone(result()));
     return result();
   } finally {

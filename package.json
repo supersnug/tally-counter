@@ -16,8 +16,7 @@
     "e2e:headed": "playwright test --headed",
     "test:coverage": "vitest run --coverage",
     "verify:license": "node scripts/verify-license.mjs",
-    "verify:local-db": "node scripts/verify-local-database-boundaries.mjs",
-    "verify:mobile-evidence": "node scripts/validate-manual-mobile-evidence.mjs --dry-run"
+    "verify:local-db": "node scripts/verify-local-database-boundaries.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",

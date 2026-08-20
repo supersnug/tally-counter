@@ -22,7 +22,7 @@ import { expect, test, vi } from "vitest";
 import { SuperEditorPane } from "../features/tally-super/TallySuper";
 import { validateSuperCustomization, validateSuperItem } from "../features/tally-super/validator";
 import { persistCustomization } from "../features/tally-super/persistence";
-import { CounterCard } from "../features/counters/CounterCard";
+import { CounterCard, counterPartStyle } from "../features/counters/CounterCard";
 
 test("removes individual Settings and Stats elements from the editor pane", async () => {
   const user = userEvent.setup();
@@ -68,4 +68,15 @@ test("malformed hidden required parts still render", () => {
   expect(document.querySelector("[data-counter-part=\"add\"]")).toBeVisible();
   expect(document.querySelector("[data-counter-part=\"settings\"]")).toBeVisible();
   expect(document.querySelector("[data-counter-part=\"delete\"]")).toBeVisible();
+});
+
+test("counter part transforms preserve independent translation, rotation, scale, and button sizing", () => {
+  const customization = { parts: {
+    title: { x: 4, y: -2, rotation: 15, scaleX: 2, scaleY: 3 },
+    add: { x: 1, y: 2, rotation: 3, scaleX: 4, scaleY: 2, width: 120, height: 44 },
+  } };
+  expect(counterPartStyle(customization, "title")).toEqual({ transform: "translate(4px,-2px) rotate(15deg) scale(2,3)" });
+  expect(counterPartStyle(customization, "add", { button: true })).toEqual({ transform: "translate(1px,2px) rotate(3deg)", width: 120, height: 44 });
+  expect(counterPartStyle(customization, "add", { button: true, fixed: true })).toEqual({ transform: "translate(1px,2px) rotate(3deg) scale(1,1)" });
+  expect(counterPartStyle({ parts: { goal: { hidden: true } } }, "goal")).toEqual({ display: "none" });
 });

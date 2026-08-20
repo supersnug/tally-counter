@@ -19,6 +19,7 @@
 import { eligibleCloudBundles } from "../counters/bundle";
 import { validateFolders, type Folder } from "../counters/organization";
 import { DEFAULT_PREFERENCES, normalizePreferences } from "./preferences";
+import { mutateJsonJournal } from "../../shared/persistence/journal";
 
 export const SYNC_STATES = ["Local-only", "Loading", "Saving", "Synchronized", "Conflict", "Error"] as const;
 export type SyncState = (typeof SYNC_STATES)[number];
@@ -145,11 +146,7 @@ export function acknowledgeJournal(storage: Storage, operationId: string, genera
 }
 
 export function appendJournal(storage: Storage, entry: Record<string, unknown>) {
-  const current = JSON.parse(storage.getItem("tally-sync-journal") || "[]");
-  if (!Array.isArray(current)) throw new Error("Sync journal is malformed.");
-  const next = [...current.filter((item) => item?.operationId !== entry.operationId), entry];
-  storage.setItem("tally-sync-journal", JSON.stringify(next));
-  return next;
+  return mutateJsonJournal<Record<string, unknown>>(storage, "tally-sync-journal", (current) => [...current.filter((item) => item.operationId !== entry.operationId), entry]);
 }
 
 export function readReplayJournal(storage: Storage, accountId: string, generation: number) {

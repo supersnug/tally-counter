@@ -46,12 +46,12 @@ export function calculateSessionStats(ledger: AnyRecord[], counters: AnyRecord[]
     resets: since("resets").filter((entry) => entry.kind === "reset").length,
     mostActiveId: leader?.[0],
     mostActiveCount: leader?.[1] || 0,
-    activeCounters: Math.max(0, counters.length - (baselines.activeCounters ?? baselines.active ?? 0)),
-    completedGoals: Math.max(0, counters.filter((counter) => {
+    activeCounters: counters.length - (baselines.activeCounters ?? baselines.active ?? 0),
+    completedGoals: counters.filter((counter) => {
       const goals = Array.isArray(counter.goals) ? counter.goals : [];
       const final = counter.goalDirection === "less" ? Math.min(...goals) : Math.max(...goals);
       return goals.length > 0 && (counter.goalDirection === "less" ? counter.value <= final : counter.value >= final);
-    }).length - (baselines.completedGoals || 0)),
+    }).length - (baselines.completedGoals ?? 0),
   };
 }
 
