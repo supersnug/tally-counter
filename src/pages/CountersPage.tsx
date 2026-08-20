@@ -114,6 +114,7 @@ import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } 
 import { counterSaveTransitions, selectHistoryCandidate } from "./countersPageWorkflows";
 import { readPersistedActiveCounters } from "./countersPagePersistence";
 import { useBundlePersistence } from "./useBundlePersistence";
+import { useCountersPageShutdown } from "./useCountersPageShutdown";
 
 export function CountersPage({ theme, onThemeChange, navigateTo = (target) => window.location.assign(target), shutdownTimeoutMs = 5000, shutdownStorage = localStorage }) {
   const [startupRecovery] = useState(() => recoverStorageTransaction(window.localStorage));
@@ -239,13 +240,8 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     }
   });
   const scriptExecutions = useRef(createInvocationRegistry());
-  const unloadFlushStarted = useRef(false);
-  const sharedShutdownCallbacks = useRef(new Set<() => void>());
-  const shutdownPrepared = useRef<AnyRecord | null>(null);
-  const shutdownOperationId = useRef<string | null>(null);
   const [runningScripts, setRunningScripts] = useState(() => new Set());
   const [scriptErrors, setScriptErrors] = useState<AnyRecord>({});
-  const [shutdown, setShutdown] = useState<AnyRecord | null>(null);
   const [preferences, setPreferences] = useState(() => {
     const defaults = normalizePreferences({ defaultColor: COLORS[0] });
     try {
@@ -790,82 +786,11 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     [],
   );
 
-  const prepareShutdown = () => {
-      if (shutdownPrepared.current) return shutdownPrepared.current;
-      const runningIds = new Set(
-        [...scriptExecutions.current.active.keys()].map(String),
-      );
-      const stoppedScripts = Object.fromEntries(
-        Object.entries(scripts).map(([id, script]) => [
-          id,
-          { ...script, enabled: false },
-        ]),
-      );
-      for (const key of scriptExecutions.current.active.keys()) scriptExecutions.current.stop(key);
-      const sharedStops = [...sharedShutdownCallbacks.current].map((callback) => Promise.resolve(callback()));
-      setRunningScripts(new Set());
-      setScripts(stoppedScripts);
-      let localOk = true;
-      try {
-        const durable = commitStorageAtomically(shutdownStorage, {
-          "tally-counters": JSON.stringify(counters), "tally-folders": JSON.stringify(folders),
-          "tally-trash": JSON.stringify(trash), "tally-scripts": JSON.stringify(stoppedScripts),
-          "tally-super": JSON.stringify(superSettings), "tally-preferences": JSON.stringify(preferences),
-        });
-        if (!durable.ok) throw new Error("Stopped scripts could not be saved locally.");
-      } catch { localOk = false; setSyncStatus("Stopped scripts saved with local errors"); }
-
-      const upload = buildEligibleUpload({ counters, trash, folders, preferences, superSettings, scripts: stoppedScripts });
-      const entry: AnyRecord = stampJournalEntry({
-        operationId: shutdownOperationId.current || (shutdownOperationId.current = crypto.randomUUID()), scope: "shutdown", digest: workspaceDigest({ counters, trash, folders, preferences, superSettings, scripts: stoppedScripts }),
-      }, session?.user?.id || null, sessionGeneration.current, syncRevision.current, workspaceDigest({ counters, trash, folders, preferences, superSettings, scripts: stoppedScripts }), upload);
-      if (localOk && session?.user?.id) appendEligibleSyncJournal(shutdownStorage, entry);
-      const prepared = { entry, localOk, sharedStops };
-      if (localOk) { shutdownPrepared.current = prepared; unloadFlushStarted.current = true; }
-      return prepared;
-    };
-  const controlledShutdown = async (target: string) => {
-    const prepared = prepareShutdown();
-    if (!prepared?.localOk) { setShutdown({ target, ...prepared, error: "Stopped scripts could not be saved locally." }); return; }
-    setShutdown({ target, ...prepared, delivering: true });
-    try { await Promise.race([Promise.allSettled(prepared.sharedStops || []), new Promise((_, reject) => setTimeout(() => reject(new Error("Shared scripts are still stopping.")), shutdownTimeoutMs))]); }
-    catch { setShutdown({ target, ...prepared, delivering: false, error: "Shared scripts could not be stopped. Try again or continue with local recovery preserved." }); return; }
-    if (!session?.user?.id) { navigateTo(target); return; }
-    const result = await Promise.race([
-      deliverJournalEntry(prepared.entry, { accountId: session.user.id, generation: sessionGeneration.current, revision: prepared.entry.baseRevision, rpc: async (args) => supabase.rpc("update_user_data_revision", args) }),
-      new Promise<any>((resolve) => setTimeout(() => resolve({ state: "timeout" }), shutdownTimeoutMs)),
-    ]);
-    if (result.state === "acknowledged") {
-      syncRevision.current = Number(result.revision ?? syncRevision.current);
-      acknowledgeJournal(shutdownStorage, prepared.entry.operationId, sessionGeneration.current, prepared.entry.baseRevision);
-      navigateTo(target);
-    } else {
-      if (result.state !== "timeout") shutdownPrepared.current = prepared;
-      setShutdown({ target, ...prepared, delivering: false, error: result.state === "timeout" ? "Saving timed out." : "Saving failed. Try again or continue with local recovery preserved." });
-    }
-  };
-  const retryShutdown = () => { if (shutdown?.target) void controlledShutdown(shutdown.target); };
-  useEffect(() => {
-    const stopAndFlush = () => { prepareShutdown(); };
-
-    const register = (event: Event) => {
-      const detail = (event as CustomEvent<any>).detail;
-      if (detail?.type === "unregister") sharedShutdownCallbacks.current.delete(detail.callback);
-      else if (typeof detail?.callback === "function") sharedShutdownCallbacks.current.add(detail.callback);
-    };
-    const beforeUnload = () => stopAndFlush();
-    const pageHide = () => stopAndFlush();
-    window.addEventListener("tally-register-shutdown", register);
-    window.addEventListener("beforeunload", beforeUnload);
-    window.addEventListener("pagehide", pageHide);
-    return () => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      window.removeEventListener("pagehide", pageHide);
-      window.removeEventListener("tally-register-shutdown", register);
-    };
-  }, [
-    counters, folders, preferences, runningScripts, scripts, session, superSettings, trash,
-  ]);
+  const { shutdown, controlledShutdown, retryShutdown } = useCountersPageShutdown({
+    counters, trash, folders, preferences, superSettings, scripts, session,
+    shutdownStorage, shutdownTimeoutMs, scriptExecutions, setRunningScripts, setScripts,
+    setSyncStatus, sessionGeneration, syncRevision, supabase, navigateTo,
+  });
   const importBackup = (data: AnyRecord, scopeOrOptions, maybeOptions: AnyRecord = {}) => {
     const scope = typeof scopeOrOptions === "string" ? data.scope : data.scope;
     const options = typeof scopeOrOptions === "string" ? maybeOptions : scopeOrOptions || {};
