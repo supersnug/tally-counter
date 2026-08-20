@@ -78,6 +78,7 @@ import {
   SuperZoneContent,
 } from "../features/tally-super/TallySuper";
 import { persistCustomization } from "../features/tally-super/persistence";
+import { purgeExpiredTrash } from "../features/counters/trashPurge";
 import { guardedRawWrite, guardedAtomicWrite, guardedRemove } from "../shared/persistence/guardedStorage";
 import { readJson, readRaw, readRecords } from "../features/counters/workspacePersistence";
 
@@ -106,7 +107,7 @@ import { appendActivityEntry, applyCounterCommand, applyLimitEdit, applyScriptPr
 import { appendEligibleSyncJournal, commitImportPlan, commitStorageAtomically, createImportPlan, prepareImport, recoverStorageTransaction, workspaceDigest } from "../features/settings/backupImport";
 import { deleteFolder, folderPath, migrateLegacyOrganization, normalizeTags, type Folder as FolderRecord, validateFolders } from "../features/counters/organization";
 import { normalizePreferences } from "../features/settings/preferences";
-import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, expireTrash, hydrateBundleState, permanentDelete, persistBundleState, restoreBundle } from "../features/counters/bundle";
+import { BUNDLE_STORAGE_KEY, convertToLocal, enterTrash, hydrateBundleState, permanentDelete, persistBundleState, restoreBundle } from "../features/counters/bundle";
 import { acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace, commitConflictAtomically, deliverJournalEntry, persistConflictIntent, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, stampJournalEntry, statusLabel, syncStatusCopy, validateCloudWorkspaceCandidate, workspaceFromCloudRecord } from "../features/settings/sync";
 import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomically, normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, reconcileCloudWorkspace, shouldBlockCloudConflict, writeCopyAcceptanceJournal } from "../features/sharing/copyAcceptance";
 import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } from "./countersPagePolicies";
@@ -319,15 +320,10 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
   useEffect(() => {
     const purge = () => {
       const now = Date.now();
-      const expired = new Set(trashRef.current.filter((item) => Number(item.retainedUntil || Number(item.deletedAt) + TRASH_LIFETIME) <= now).map((item) => String(item.id)));
-      if (!expired.size) return;
-       expired.forEach((id) => stopScript(id));
-       commitBundleState({
-         active: countersRef.current,
-         retained: expireTrash(trashRef.current, now),
-         scripts: Object.fromEntries(Object.entries(scripts).filter(([id]) => !expired.has(String(id)))),
-         customizations: Object.fromEntries(Object.entries(superSettingsRef.current.counterCustomizations || {}).filter(([id]) => !expired.has(String(id)))),
-       });
+      const result = purgeExpiredTrash({ active: countersRef.current, retained: trashRef.current, scripts, customizations: superSettingsRef.current.counterCustomizations || {} }, now);
+      if (!result.expiredIds.size) return;
+      result.expiredIds.forEach((id) => stopScript(id));
+      commitBundleState({ ...result.state });
     };
     purge();
     const timer = setInterval(purge, 1000);

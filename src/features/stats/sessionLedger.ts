@@ -34,9 +34,15 @@ export function buildStatisticResetBaseline(key: StatisticKey, counters: AnyReco
 export function calculateSessionStats(ledger: AnyRecord[], counters: AnyRecord[], baselines: Partial<Record<StatisticKey, number>> = {}) {
   const since = (key: StatisticKey) => ledger.filter((entry) => entry.time > (baselines[key] || 0));
   const entries = since("actions");
-  const counts = new Map<string, number>();
-  for (const entry of since("active")) counts.set(String(entry.id), (counts.get(String(entry.id)) || 0) + 1);
-  const leader = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  const activeIds = new Set(counters.map((counter) => String(counter.id)));
+  const counts = new Map<string, { count: number; first: number }>();
+  for (const entry of since("active")) {
+    const id = String(entry.id);
+    if (!activeIds.has(id)) continue;
+    const current = counts.get(id);
+    counts.set(id, { count: (current?.count || 0) + 1, first: Math.min(current?.first ?? Number.POSITIVE_INFINITY, Number(entry.time) || 0) });
+  }
+  const leader = [...counts.entries()].sort((a, b) => b[1].count - a[1].count || a[1].first - b[1].first || a[0].localeCompare(b[0]))[0];
   return {
     actions: entries.length,
     net: since("net").reduce((sum, entry) => sum + entry.to - entry.from, 0),
@@ -45,7 +51,7 @@ export function calculateSessionStats(ledger: AnyRecord[], counters: AnyRecord[]
     decrements: since("decrements").filter((entry) => entry.kind === "negative control").length,
     resets: since("resets").filter((entry) => entry.kind === "reset").length,
     mostActiveId: leader?.[0],
-    mostActiveCount: leader?.[1] || 0,
+    mostActiveCount: leader?.[1].count || 0,
     activeCounters: counters.length - (baselines.activeCounters ?? baselines.active ?? 0),
     completedGoals: counters.filter((counter) => {
       const goals = Array.isArray(counter.goals) ? counter.goals : [];

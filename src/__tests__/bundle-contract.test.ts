@@ -42,6 +42,7 @@ describe("atomic counter bundle lifecycle", () => {
     expect(eligibleCloudBundles([{ ...counter, localOnly: true }], [{ ...counter, id: "b" }], false)).toEqual([]);
     expect(eligibleCloudBundles([{ ...counter, localOnly: false }], [{ ...counter, id: "b" }], true)).toHaveLength(2);
     expect(permanentDelete([{ id: "a" }, { id: "b" }], ["a"])).toEqual([{ id: "b" }]);
+    expect(permanentDelete([{ id: "restored", bundleId: "bundle" }, { id: "other" }], ["bundle"])).toEqual([{ id: "other" }]);
   });
   it("rolls back the aggregate when a member write fails after stopping invocation", () => {
     const stopped: string[] = [];

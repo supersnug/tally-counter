@@ -415,22 +415,22 @@ end; $$;
 
 create or replace function private.normalize_live_counter(candidate jsonb)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare v numeric; s numeric; ps numeric; ns numeric; lo numeric; hi numeric; swap_value numeric; goals jsonb; normalized_goals jsonb := '[]'::jsonb; goal_item jsonb;
+declare value_num numeric; start_num numeric; positive_step numeric; negative_step numeric; minimum_value numeric; maximum_value numeric; swapped_bound numeric; goals jsonb; normalized_goals jsonb := '[]'::jsonb; goal_item jsonb;
 begin
   if jsonb_typeof(candidate)<>'object' then raise exception 'Counter candidate must be an object'; end if;
   if candidate->>'value' is null or candidate->>'start' is null or candidate->>'value' !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$' or candidate->>'start' !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$' then raise exception 'Counter values must be finite numbers'; end if;
-  v:=(candidate->>'value')::numeric; s:=(candidate->>'start')::numeric;
+  value_num:=(candidate->>'value')::numeric; start_num:=(candidate->>'start')::numeric;
   if candidate->>'plusStep' is null or candidate->>'minusStep' is null or candidate->>'plusStep' !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$' or candidate->>'minusStep' !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$' then raise exception 'Step values must be finite numbers'; end if;
-  ps:=abs((candidate->>'plusStep')::numeric);
-  ns:=abs((candidate->>'minusStep')::numeric);
-  if ps=0 then ps:=1; end if; if ns=0 then ns:=1; end if;
+  positive_step:=abs((candidate->>'plusStep')::numeric);
+  negative_step:=abs((candidate->>'minusStep')::numeric);
+  if positive_step=0 then positive_step:=1; end if; if negative_step=0 then negative_step:=1; end if;
   if candidate ? 'min' and candidate->'min' <> 'null'::jsonb and (candidate->>'min') !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$' then raise exception 'Minimum must be finite'; end if;
   if candidate ? 'max' and candidate->'max' <> 'null'::jsonb and (candidate->>'max') !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$' then raise exception 'Maximum must be finite'; end if;
-  lo:=case when candidate->>'min' is not null then (candidate->>'min')::numeric end;
-  hi:=case when candidate->>'max' is not null then (candidate->>'max')::numeric end;
-  if lo is not null and hi is not null and lo>hi then swap_value:=lo; lo:=hi; hi:=swap_value; end if;
-  if lo is not null then v:=greatest(v,lo); s:=greatest(s,lo); end if;
-  if hi is not null then v:=least(v,hi); s:=least(s,hi); end if;
+  minimum_value:=case when candidate->>'min' is not null then (candidate->>'min')::numeric end;
+  maximum_value:=case when candidate->>'max' is not null then (candidate->>'max')::numeric end;
+  if minimum_value is not null and maximum_value is not null and minimum_value>maximum_value then swapped_bound:=minimum_value; minimum_value:=maximum_value; maximum_value:=swapped_bound; end if;
+  if minimum_value is not null then value_num:=greatest(value_num,minimum_value); start_num:=greatest(start_num,minimum_value); end if;
+  if maximum_value is not null then value_num:=least(value_num,maximum_value); start_num:=least(start_num,maximum_value); end if;
   goals:=case when jsonb_typeof(candidate->'goals')='array' then candidate->'goals' else '[]'::jsonb end;
   if exists(select 1 from jsonb_array_elements(goals) goal_row where goal_row #>> '{}' !~ '^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$') then raise exception 'Goals must be finite numbers'; end if;
   for goal_item in select value from jsonb_array_elements(goals) loop
@@ -439,7 +439,7 @@ begin
   if candidate ? 'goalDirection' and candidate->>'goalDirection' not in ('more','less') then raise exception 'Goal direction is invalid'; end if;
   if candidate ? 'color' and candidate->>'color' !~ '^#[0-9a-fA-F]{6}$' then raise exception 'Color must be a six-digit hex value'; end if;
   if candidate ? 'name' and nullif(trim(candidate->>'name'),'') is null then raise exception 'Name must be nonblank'; end if;
-  return jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(candidate,'{value}',to_jsonb(v),true),'{start}',to_jsonb(s),true),'{plusStep}',to_jsonb(ps),true),'{minusStep}',to_jsonb(ns),true),'{min}',case when lo is null then 'null'::jsonb else to_jsonb(lo) end,true),'{max}',case when hi is null then 'null'::jsonb else to_jsonb(hi) end,true),'{goals}',normalized_goals,true);
+  return jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(candidate,'{value}',to_jsonb(value_num),true),'{start}',to_jsonb(start_num),true),'{plusStep}',to_jsonb(positive_step),true),'{minusStep}',to_jsonb(negative_step),true),'{min}',case when minimum_value is null then 'null'::jsonb else to_jsonb(minimum_value) end,true),'{max}',case when maximum_value is null then 'null'::jsonb else to_jsonb(maximum_value) end,true),'{goals}',normalized_goals,true);
 end; $$;
 revoke execute on function private.normalize_live_counter(jsonb) from public,anon,authenticated;
 

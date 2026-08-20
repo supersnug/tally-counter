@@ -26,4 +26,16 @@ describe("session statistic reset deltas", () => {
     expect(stats.activeCounters).toBe(-2);
     expect(stats.completedGoals).toBe(-1);
   });
+
+  it("counts only active counters and resolves ties by earliest activity", () => {
+    const stats = calculateSessionStats([
+      { id: "deleted", time: 1 },
+      { id: "a", time: 4 },
+      { id: "b", time: 3 },
+      { id: "a", time: 5 },
+      { id: "b", time: 6 },
+    ], [{ id: "b" }, { id: "a" }]);
+    expect(stats.mostActiveId).toBe("b");
+    expect(stats.mostActiveCount).toBe(2);
+  });
 });

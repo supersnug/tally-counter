@@ -99,8 +99,12 @@ export function createBundleRepository(initial: BundleRepositoryState, persist: 
       return { ...current, retained: current.retained.filter((item) => !ids.has(String(item.id))), scripts, customizations };
     }),
     permanentDelete: (ids: string[]) => transact((current) => {
-      const wanted = new Set(ids); const scripts = { ...current.scripts }; const customizations = { ...current.customizations };
-      ids.forEach((id) => { delete scripts[id]; delete customizations[id]; });
+      const wanted = new Set(ids.map(String));
+      const matches = (item: AnyRecord) => wanted.has(String(item.id)) || (item.bundleId != null && wanted.has(String(item.bundleId)));
+      const scripts = { ...current.scripts }; const customizations = { ...current.customizations };
+      [...current.active, ...current.retained].filter(matches).forEach((item) => {
+        delete scripts[String(item.id)]; delete customizations[String(item.id)];
+      });
       return { active: permanentDelete(current.active, wanted), retained: permanentDelete(current.retained, wanted), scripts, customizations };
     }, ids),
   };
@@ -142,7 +146,7 @@ export function restoreBundle(items: AnyRecord[], counter: AnyRecord) {
 
 export function permanentDelete(items: AnyRecord[], ids: Iterable<string>) {
   const wanted = new Set([...ids].map(String));
-  return items.filter((item) => !wanted.has(String(item.id)));
+  return items.filter((item) => !wanted.has(String(item.id)) && !(item.bundleId != null && wanted.has(String(item.bundleId))));
 }
 
 export function eligibleCloudBundles(active: AnyRecord[], retained: AnyRecord[], syncTrash: boolean) {

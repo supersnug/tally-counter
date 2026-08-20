@@ -254,15 +254,15 @@ export function mergeEligible(device: any, cloud: any) {
       const linkedCloud = { script: cloud.scripts?.[String(counter.id)] || null, customization: cloud.counterCustomizations?.[String(counter.id)] || null };
       const linkedDiffers = Object.values(linkedDevice).some(Boolean) || Object.values(linkedCloud).some(Boolean);
       if (JSON.stringify(current) !== JSON.stringify(counter) || (linkedDiffers && JSON.stringify(linkedDevice) !== JSON.stringify(linkedCloud))) {
-      const id = `${counter.id}-cloud-${crypto.randomUUID()}`;
-       counters.push({ ...counter, id, name: `${counter.name} (cloud)` });
-       counterIdMap.set(String(counter.id), id);
-       cloudCounterIds.add(id);
-      if (cloud.scripts?.[String(counter.id)]) scripts[id] = cloud.scripts[String(counter.id)];
-      if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[id] = cloud.counterCustomizations[String(counter.id)];
+        const id = `${counter.id}-cloud-${crypto.randomUUID()}`;
+        counters.push({ ...counter, id, name: `${counter.name} (cloud)` });
+        counterIdMap.set(String(counter.id), id);
+        cloudCounterIds.add(id);
+        if (cloud.scripts?.[String(counter.id)]) scripts[id] = cloud.scripts[String(counter.id)];
+        if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[id] = cloud.counterCustomizations[String(counter.id)];
       } else {
-      if (cloud.scripts?.[String(counter.id)]) scripts[String(counter.id)] = cloud.scripts[String(counter.id)];
-      if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[String(counter.id)] = cloud.counterCustomizations[String(counter.id)];
+        if (cloud.scripts?.[String(counter.id)]) scripts[String(counter.id)] = cloud.scripts[String(counter.id)];
+        if (cloud.counterCustomizations?.[String(counter.id)]) counterCustomizations[String(counter.id)] = cloud.counterCustomizations[String(counter.id)];
       }
     }
   }

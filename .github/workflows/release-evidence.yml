@@ -24,8 +24,13 @@ jobs:
       - run: npm run e2e -- --project=chromium-current --project=firefox-current --project=webkit-current --project=android-chrome-current --project=ios-webkit-current --project=chromium-reduced-motion --project=firefox-previous --project=webkit-previous --project=branded-chrome-current --project=branded-edge-current --project=branded-chrome-previous --project=branded-edge-previous
       - run: node scripts/release-evidence.mjs
   database-evidence:
-    if: ${{ vars.SUPABASE_EVIDENCE_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: echo "Database evidence is enabled by the repository's Supabase environment and is executed by the database-owned harness."
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Reset the local database from migrations
+        run: npx supabase db reset --local
+      - name: Run the real multi-user database boundary harness
+        run: npm run verify:local-db
