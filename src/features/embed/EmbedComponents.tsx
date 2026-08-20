@@ -216,7 +216,7 @@ export function EmbeddedCounter({ initial, params }) {
       >
         <div className="embed-preview-head">
           <span>{counter.name}</span>
-          {showSettings && (
+            {showSettings && (
             <button
               onClick={() => setDetails((x) => !x)}
               title="Counter details"

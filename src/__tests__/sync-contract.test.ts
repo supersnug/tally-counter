@@ -161,6 +161,11 @@ describe("revision-aware eligible sync contract", () => {
     expect(merged.counters.find((counter: any) => counter.id === "same").folderId).toBe("folder");
     expect(merged.counters.find((counter: any) => String(counter.id).includes("cloud")).folderId).toContain("cloud");
   });
+  it("preserves one-sided folders during an unqualified merge", () => {
+    const device = { counters: [], folders: [{ id: "device-folder", name: "Device", parentId: null }] };
+    const cloud = { counters: [], folders: [{ id: "cloud-folder", name: "Cloud", parentId: null }] };
+    expect(resolveConflict(device, cloud, "merge", 1, 1).workspace.folders.map((folder: any) => folder.id)).toEqual(["device-folder", "cloud-folder"]);
+  });
   it("keeps device-local history partitions outside eligible cloud payloads", () => {
     const workspace = eligibleWorkspace({ counters: [], trash: [], folders: [], preferences: {}, superSettings: { undoBranches: { local: true }, historyQuarantine: [{ bad: true }] }, scripts: {} });
     expect(workspace).not.toHaveProperty("undoBranches");

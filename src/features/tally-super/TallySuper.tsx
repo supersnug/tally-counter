@@ -274,8 +274,18 @@ function TransformableSuperItem({
       scaleX: Math.max(0.25, Math.min(4, scaleX + amount)),
       scaleY: Math.max(0.25, Math.min(4, scaleY + amount)),
     });
+  const resizeByKeyboard = (event) => {
+    if (!event.altKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return false;
+    event.preventDefault();
+    const amount = event.shiftKey ? 10 : 4;
+    const horizontal = event.key === "ArrowLeft" ? -amount : event.key === "ArrowRight" ? amount : 0;
+    const vertical = event.key === "ArrowUp" ? -amount : event.key === "ArrowDown" ? amount : 0;
+    onUpdate(item.id, { width: Math.max(40, (item.width || 160) + horizontal), height: Math.max(32, (item.height || 60) + vertical) });
+    return true;
+  };
   const rotation = item.rotation || 0;
   const keyboard = (event) => {
+    if (resizeByKeyboard(event)) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const step = event.shiftKey ? 10 : 1;

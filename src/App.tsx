@@ -16,18 +16,17 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
-import { lazy, Suspense, useLayoutEffect, useState } from "react";
+import { Suspense, useLayoutEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { AppProviders } from "./app/AppProviders";
 import { guardedRawWrite, guardedRawRead } from "./shared/persistence/guardedStorage";
 import { ModalA11yManager } from "./shared/components/ModalA11yManager";
-
-const LandingPage = lazy(() => import("./pages/LandingPage").then((module) => ({ default: module.LandingPage })));
-const CountersPage = lazy(() => import("./pages/CountersPage").then((module) => ({ default: module.CountersPage })));
-const EmbedPage = lazy(() => import("./pages/EmbedPage").then((module) => ({ default: module.EmbedPage })));
-const GuidePage = lazy(() => import("./pages/GuidePage").then((module) => ({ default: module.GuidePage })));
-const DeveloperGuidePage = lazy(() => import("./pages/DeveloperGuidePage").then((module) => ({ default: module.DeveloperGuidePage })));
-const NotFoundPage = lazy(() => import("./pages/NotFoundPage").then((module) => ({ default: module.NotFoundPage })));
+import { LandingPage } from "./pages/LandingPage";
+import { CountersPage } from "./pages/CountersPage";
+import { EmbedPage } from "./pages/EmbedPage";
+import { GuidePage } from "./pages/GuidePage";
+import { DeveloperGuidePage } from "./pages/DeveloperGuidePage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 
 type ThemePageProps = {
   theme: string;

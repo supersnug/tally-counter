@@ -299,7 +299,12 @@ export function resolveConflict(device: any, cloud: any, choice: "device" | "clo
   if (choice === "device") return { state: "ready" as const, workspace: { ...device, preferences: singleton.preferences === "cloud" ? cloud.preferences : device.preferences, workspace: singleton.workspace === "cloud" ? cloud.workspace : device.workspace } };
   if (choice === "cloud") return { state: "ready" as const, workspace: { ...cloud, preferences: singleton.preferences === "device" ? device.preferences : cloud.preferences, workspace: singleton.workspace === "device" ? device.workspace : cloud.workspace } };
   const merged = mergeEligible(device, cloud);
-  const folders = singleton.folders === "cloud" ? cloud.folders : device.folders;
+  // A merge must retain one-sided folders.  The explicit folder choice is only
+  // meaningful when the caller deliberately selected one side; otherwise the
+  // merge result is the conflict-safe union (including remapped collisions).
+  const folders = singleton.folders
+    ? singleton.folders === "cloud" ? cloud.folders : device.folders
+    : merged.folders;
   return { state: "ready" as const, workspace: { ...merged, folders, preferences: singleton.preferences === "cloud" ? cloud.preferences : device.preferences, workspace: singleton.workspace === "cloud" ? cloud.workspace : device.workspace } };
 }
 

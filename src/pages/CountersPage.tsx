@@ -113,6 +113,7 @@ import { buildLocalCopyBundle, clearCopyAcceptanceJournal, commitLocalCopyAtomic
 import { ACTIVITY_STORAGE_KEYS, STORAGE_RECOVERY_MESSAGE, UNAVAILABLE_STORAGE } from "./countersPagePolicies";
 import { counterSaveTransitions, selectHistoryCandidate } from "./countersPageWorkflows";
 import { readPersistedActiveCounters } from "./countersPagePersistence";
+import { useBundlePersistence } from "./useBundlePersistence";
 
 export function CountersPage({ theme, onThemeChange, navigateTo = (target) => window.location.assign(target), shutdownTimeoutMs = 5000, shutdownStorage = localStorage }) {
   const [startupRecovery] = useState(() => recoverStorageTransaction(window.localStorage));
@@ -278,11 +279,7 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
       setSuperSettings((current) => ({ ...current, counterCustomizations: aggregate.customizations }));
     }
   }, [counters, trash, scripts, superSettings.counterCustomizations]);
-  useEffect(() => {
-    if (!bundleHydrated.current) return;
-    try { persistBundleState(localStorage, { active: counters, retained: trash, scripts, customizations: superSettings.counterCustomizations || {} }); }
-    catch { setOrganizationNotice("Bundle changes could not be saved; previous data was retained."); }
-  }, [counters, trash, scripts, superSettings.counterCustomizations]);
+  useBundlePersistence({ storage: localStorage, hydrated: bundleHydrated.current, counters, trash, scripts, customizations: superSettings.counterCustomizations || {}, onError: () => setOrganizationNotice("Bundle changes could not be saved; previous data was retained.") });
   useEffect(() => {
     const next = {
       history: JSON.stringify(history),

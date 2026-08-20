@@ -49,4 +49,28 @@ describe("backup settings rendered import", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm import" }));
     await waitFor(() => expect(onThemeChange).toHaveBeenCalledWith("dark"));
   });
+  it("exports only the selected active counters and guards an empty selection", async () => {
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:counter-backup");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const counter = (id: string, name: string) => ({ id, name, value: 1, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47" });
+    render(<AppSettings counters={[counter("a", "Alpha"), counter("b", "Beta")]} history={[]} preferences={{}} superSettings={{ uiCustomizations: { items: [] }, counterCustomizations: {} }} scripts={{}} onStartSuperEditor={vi.fn()} onSuperSettings={vi.fn()} onPreferences={vi.fn()} onImport={vi.fn()} onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Backup & transfer" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /export/i })[0]);
+    expect(screen.getByRole("checkbox", { name: "Alpha" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Beta" })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Beta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export counters" }));
+
+    const exported = JSON.parse(await (createObjectURL.mock.calls[0][0] as Blob).text());
+    expect(exported.sections.counters.map((item: { id: string }) => item.id)).toEqual(["a"]);
+    fireEvent.click(screen.getAllByRole("button", { name: /export/i })[0]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Alpha" }));
+    expect(screen.getByRole("button", { name: "Export counters" })).toBeDisabled();
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  });
 });

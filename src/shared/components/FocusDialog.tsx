@@ -30,10 +30,11 @@ type FocusDialogProps = {
 
 export function FocusDialog({ title, onClose, children, className = "", cancelOnEscape = true }: FocusDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const invokerRef = useRef<HTMLElement | null>(document.activeElement as HTMLElement);
+  const invokerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    invokerRef.current = document.activeElement as HTMLElement;
     const removeTrap = installFocusTrap(dialog, (event) => {
       if (event.key === "Escape" && cancelOnEscape) { event.preventDefault(); onClose(); return true; }
       return false;

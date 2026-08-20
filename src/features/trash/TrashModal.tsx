@@ -20,6 +20,7 @@ import { useEffect, useState } from "react";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { CounterCard } from "../counters/CounterCard";
 import { TRASH_LIFETIME } from "../counters/model";
+import { FocusDialog } from "../../shared/components/FocusDialog";
 
 const formatTrashTime = (milliseconds) => {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000)),
@@ -54,13 +55,8 @@ export function TrashModal({
   }, []);
   return (
     <>
-      <div
-        className="modal-backdrop"
-        onMouseDown={(event) =>
-          event.target === event.currentTarget && onClose()
-        }
-      >
-        <div className="modal trash-modal">
+      <FocusDialog title="Recently deleted" onClose={onClose} className="trash-modal">
+        <div className="trash-modal">
           <div className="modal-head">
             <div>
               <span>TRASH</span>
@@ -120,16 +116,11 @@ export function TrashModal({
             </div>
           )}
         </div>
-      </div>
+      </FocusDialog>
       {pendingDelete && (
-        <div
-          className="modal-backdrop trash-confirm-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setPendingDelete(null)
-          }
-        >
+        <FocusDialog title={`Delete “${pendingDelete.name}” forever?`} onClose={() => setPendingDelete(null)} className="trash-confirm-backdrop trash-confirm-modal">
           <div
-            className="modal trash-confirm-modal"
+            className="trash-confirm-modal"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="trash-confirm-title"
@@ -163,17 +154,12 @@ export function TrashModal({
               </button>
             </div>
           </div>
-        </div>
+        </FocusDialog>
       )}
       {pendingDeleteAll && (
-        <div
-          className="modal-backdrop trash-confirm-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setPendingDeleteAll(false)
-          }
-        >
+        <FocusDialog title={`Delete all ${items.length} counters forever?`} onClose={() => setPendingDeleteAll(false)} className="trash-confirm-backdrop trash-confirm-modal">
           <div
-            className="modal trash-confirm-modal"
+            className="trash-confirm-modal"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="trash-delete-all-title"
@@ -203,7 +189,7 @@ export function TrashModal({
               </button>
             </div>
           </div>
-        </div>
+        </FocusDialog>
       )}
     </>
   );
