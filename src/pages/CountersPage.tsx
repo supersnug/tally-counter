@@ -906,12 +906,12 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
     setSuperSettings((current) => ({ ...current, counterCustomizations: next.customizations }));
   };
   const removeCounter = (counter) => {
-    // Invalidate queued callbacks before moving or removing the bundle.
-    stopScript(counter.id);
     if (!preferences.trashEnabled) {
       setPendingPermanentDelete(counter);
       return;
     }
+    // Invalidate queued callbacks before moving the bundle to Trash.
+    stopScript(counter.id);
     const id = String(counter.id);
     const retained = enterTrash({ ...counter, script: scripts[id], customization: superSettings.counterCustomizations?.[id] });
     commitBundleState({
@@ -1561,6 +1561,9 @@ export function CountersPage({ theme, onThemeChange, navigateTo = (target) => wi
                 className="save trash-confirm-delete"
                 onClick={() => {
                   const id = String(pendingPermanentDelete.id);
+                  // Confirmation is the destructive boundary: cancellation above
+                  // must leave both the counter and its running script untouched.
+                  stopScript(id);
                   commitBundleState({
                     active: counters.filter((item) => String(item.id) !== id),
                     retained: trash,

@@ -46,6 +46,7 @@ export function useCountersPageShutdown(input: ShutdownInput) {
   const preparedRef = useRef<AnyRecord | null>(null);
   const operationIdRef = useRef<string | null>(null);
   const callbacksRef = useRef(new Set<() => void>());
+  const bestEffortDeliveryStarted = useRef(false);
 
   const prepare = () => {
     if (preparedRef.current) return preparedRef.current;
@@ -119,8 +120,22 @@ export function useCountersPageShutdown(input: ShutdownInput) {
     setShutdown({ target, ...prepared, delivering: false, error: result.state === "timeout" ? "Saving timed out." : "Saving failed. Try again or continue with local recovery preserved." });
   };
 
+  const bestEffortDelivery = (prepared: AnyRecord) => {
+    if (bestEffortDeliveryStarted.current || !input.session?.user?.id || !input.supabase) return;
+    bestEffortDeliveryStarted.current = true;
+    void deliverJournalEntry(prepared.entry, {
+      accountId: input.session.user.id,
+      generation: input.sessionGeneration.current,
+      revision: prepared.entry.baseRevision,
+      rpc: async (args) => input.supabase.rpc("update_user_data_revision", args),
+    });
+  };
+
   useEffect(() => {
-    const stopAndFlush = () => { prepare(); };
+    const stopAndFlush = () => {
+      const prepared = prepare();
+      if (prepared?.localOk) bestEffortDelivery(prepared);
+    };
     const register = (event: Event) => {
       const detail = (event as CustomEvent<{ type?: string; callback?: () => void }>).detail;
       if (detail?.type === "unregister" && detail.callback) callbacksRef.current.delete(detail.callback);

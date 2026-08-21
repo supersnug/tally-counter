@@ -52,6 +52,83 @@ const projectCustomization = (raw: unknown) => {
   return validateSuperCustomization(value);
 };
 
+function validateFolderSection(rawFolders: unknown, counters: AnyRecord[]) {
+  const folders = Array.isArray(rawFolders) ? rawFolders : [];
+  const folderIds = new Set<string>();
+  const parents = new Map<string, string | null>();
+  for (const folder of folders) {
+    if (!folder || typeof folder !== "object" || !folder.id || typeof folder.name !== "string" || !folder.name.trim()) throw new Error("Folder record is invalid.");
+    if (Object.keys(folder).some((key) => !["id", "name", "parentId"].includes(key)) || (typeof folder.id !== "string" && typeof folder.id !== "number") || (folder.parentId != null && typeof folder.parentId !== "string" && typeof folder.parentId !== "number")) throw new Error("Folder fields are invalid.");
+    const id = String(folder.id);
+    if (folderIds.has(id)) throw new Error("Backup contains duplicate folder identities.");
+    folderIds.add(id);
+    parents.set(id, folder.parentId == null ? null : String(folder.parentId));
+  }
+  const siblingPaths = new Set<string>();
+  for (const folder of folders) {
+    const parent = folder.parentId == null ? "" : String(folder.parentId);
+    const key = `${parent}/${normalizeIdentity(folder.name)}`;
+    if (siblingPaths.has(key)) throw new Error("Folder path collision.");
+    siblingPaths.add(key);
+  }
+  for (const [id, parent] of parents) {
+    if (parent != null && (!folderIds.has(parent) || parent === id)) throw new Error("Folder parent reference is invalid.");
+    const seen = new Set<string>();
+    let current: string | null = id;
+    while (current != null) {
+      if (seen.has(current)) throw new Error("Folder hierarchy contains a cycle.");
+      seen.add(current);
+      current = parents.get(current) ?? null;
+    }
+  }
+  for (const counter of counters) if (counter.folderId != null && counter.folderId !== "" && !folderIds.has(String(counter.folderId))) throw new Error("Counter folder reference is invalid.");
+  return { folders, folderIds };
+}
+
+function validateWorkspaceSection(workspace: unknown, ids: Set<string>, folderIds: Set<string>, validateReferences: boolean) {
+  if (workspace == null) return;
+  if (typeof workspace !== "object" || Array.isArray(workspace)) throw new Error("Workspace customization is invalid.");
+  const items = (workspace as AnyRecord).items;
+  if (items == null) return;
+  if (!Array.isArray(items)) throw new Error("Workspace items are invalid.");
+  for (const item of items) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const value = item as AnyRecord;
+    if (validateReferences && value.counterId != null && !ids.has(String(value.counterId))) throw new Error("Workspace counter reference is invalid.");
+    if (validateReferences && value.folderId != null && !folderIds.has(String(value.folderId))) throw new Error("Workspace folder reference is invalid.");
+  }
+}
+
+function validatePreferenceSection(raw: unknown, scope: BackupScope) {
+  if ((scope === "super" || scope === "all") && (!raw || typeof raw !== "object" || Array.isArray(raw))) throw new Error("Presentation preferences are missing.");
+  if (scope !== "super" && scope !== "all") return undefined;
+  const preferences = raw as AnyRecord;
+  if (scope === "all" && !Object.prototype.hasOwnProperty.call(preferences, "theme")) preferences.theme = "light";
+  const keys = scope === "all" ? ["density", "columns", "numberSize", "showBounds", "animations", "defaultColor", "trashEnabled", "syncTrash", "theme"] : [...PRESENTATION_KEYS];
+  if (Object.keys(preferences).length !== keys.length || Object.keys(preferences).some((key) => !keys.includes(key))) throw new Error("Preference section keys are invalid.");
+  const choices: AnyRecord = { density: ["compact", "comfortable", "spacious"], columns: ["auto", "2", "3", "4"], numberSize: ["small", "standard", "large"], showBounds: "boolean", animations: "boolean", defaultColor: /^#[0-9a-f]{6}$/i, trashEnabled: "boolean", syncTrash: "boolean", theme: ["light", "dark"] };
+  for (const key of keys) { const expected = choices[key]; const actual = preferences[key]; if (expected === "boolean" ? typeof actual !== "boolean" : expected instanceof RegExp ? typeof actual !== "string" || !expected.test(actual) : !expected.includes(actual)) throw new Error("Preference value is invalid."); }
+  return Object.fromEntries(keys.map((key) => [key, preferences[key]]));
+}
+
+function validateLinkedSections(sections: AnyRecord, ids: Set<string>, expiredRetainedIds: Set<string>) {
+  const validate = (section: unknown, name: string) => {
+    if (section == null) return {};
+    if (typeof section !== "object" || Array.isArray(section)) throw new Error(`${name} section is invalid.`);
+    const linked = structuredClone(section) as AnyRecord;
+    for (const [id, record] of Object.entries(linked)) {
+      if (expiredRetainedIds.has(String(id))) { delete linked[id]; continue; }
+      if (!ids.has(String(id))) throw new Error(`${name} references an unselected counter.`);
+      if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error(`${name} record is invalid.`);
+      if (name === "Customization") linked[id] = projectCustomization(record);
+      if (name === "Scripts" && (Object.keys(record).some((key) => !["source", "language", "enabled"].includes(key)) || !["tallyscript", "javascript"].includes(String((record as AnyRecord).language)) || typeof (record as AnyRecord).enabled !== "boolean" || typeof (record as AnyRecord).source !== "string")) throw new Error("Script record fields are invalid.");
+      if (name === "Scripts") linked[id] = { source: (record as AnyRecord).source, language: (record as AnyRecord).language, enabled: false };
+    }
+    return linked;
+  };
+  return { scripts: validate(sections.scripts, "Scripts"), counterCustomizations: validate(sections.counterCustomizations, "Customization") };
+}
+
 export function createBackup(input: AnyRecord, scope: BackupScope, options: AnyRecord = {}) {
   if (scope === "counters" && (!Array.isArray(options.selectedIds) || options.selectedIds.length === 0)) throw new Error("Select at least one active counter.");
   const selected = scope === "counters" && Array.isArray(options.selectedIds) ? new Set(options.selectedIds.map(String)) : null;
@@ -60,7 +137,14 @@ export function createBackup(input: AnyRecord, scope: BackupScope, options: AnyR
   const counters = sourceCounters.filter((counter: AnyRecord) => !selected || selected.has(String(counter.id))).map((counter) => projectCounter(counter));
   const retainedSource = Array.isArray(input.trash) ? input.trash : [];
   const allOwnerIds = new Set([...sourceCounters, ...retainedSource].map((counter: AnyRecord) => String(counter.id)));
-  const linked = (records: AnyRecord = {}, project = (value: AnyRecord) => value, owners: Set<string> | null = null) => Object.fromEntries(Object.entries(records).filter(([id]) => owners ? owners.has(String(id)) : !selected || selected.has(String(id))).map(([id, value]) => [id, project(value as AnyRecord)]));
+  const embeddedScripts = Object.fromEntries([...sourceCounters, ...retainedSource].filter((counter: AnyRecord) => counter.script).map((counter: AnyRecord) => [String(counter.id), counter.script]));
+  const embeddedCustomizations = Object.fromEntries([...sourceCounters, ...retainedSource].filter((counter: AnyRecord) => counter.customization).map((counter: AnyRecord) => [String(counter.id), counter.customization]));
+  const linked = (records: AnyRecord = {}, project = (value: AnyRecord) => value, owners: Set<string> | null = null) => {
+    const values = project === projectScript
+      ? { ...embeddedScripts, ...records }
+      : { ...embeddedCustomizations, ...records };
+    return Object.fromEntries(Object.entries(values).filter(([id]) => owners ? owners.has(String(id)) : !selected || selected.has(String(id))).map(([id, value]) => [id, project(value as AnyRecord)]));
+  };
   const payload: AnyRecord = { format: BACKUP_FORMAT, version: BACKUP_VERSION, scope, exportedAt: new Date().toISOString(), included: [], sections: {} };
   if (scope === "counters" || scope === "all") {
     payload.sections.counters = counters;
@@ -114,32 +198,7 @@ export function validateBackup(raw: unknown, expectedScope?: BackupScope): any {
     ids.add(id);
     if (!Number.isFinite(counter.value) || !Number.isFinite(counter.start)) throw new Error("Backup contains invalid numeric data.");
   }
-  const folders = Array.isArray(sections.folders) ? sections.folders : [];
-  const folderIds = new Set<string>();
-  const parents = new Map<string, string | null>();
-  for (const folder of folders) {
-    if (!folder || typeof folder !== "object" || !folder.id || typeof folder.name !== "string" || !folder.name.trim()) throw new Error("Folder record is invalid.");
-    if (Object.keys(folder).some((key) => !["id", "name", "parentId"].includes(key)) || (typeof folder.id !== "string" && typeof folder.id !== "number") || (folder.parentId != null && typeof folder.parentId !== "string" && typeof folder.parentId !== "number")) throw new Error("Folder fields are invalid.");
-    const id = String(folder.id);
-    if (folderIds.has(id)) throw new Error("Backup contains duplicate folder identities.");
-    folderIds.add(id);
-    parents.set(id, folder.parentId == null ? null : String(folder.parentId));
-  }
-  const siblingPaths = new Set<string>();
-  for (const folder of folders) { const parent = folder.parentId == null ? "" : String(folder.parentId); const key = `${parent}/${normalizeIdentity(folder.name)}`; if (siblingPaths.has(key)) throw new Error("Folder path collision."); siblingPaths.add(key); }
-  for (const [id, parent] of parents) {
-    if (parent != null && (!folderIds.has(parent) || parent === id)) throw new Error("Folder parent reference is invalid.");
-    const seen = new Set<string>();
-    let current: string | null = id;
-    while (current != null) {
-      if (seen.has(current)) throw new Error("Folder hierarchy contains a cycle.");
-      seen.add(current);
-      current = parents.get(current) ?? null;
-    }
-  }
-  for (const counter of counters) {
-    if (counter.folderId != null && counter.folderId !== "" && !folderIds.has(String(counter.folderId))) throw new Error("Counter folder reference is invalid.");
-  }
+  const { folders, folderIds } = validateFolderSection(sections.folders, counters);
   const fiveDays = 5 * 24 * 60 * 60 * 1000;
   const trash = Array.isArray(sections.trash) ? sections.trash.filter((counter: AnyRecord) => {
     if (counter.deletedAt == null || counter.retainedUntil == null) throw new Error("Retained metadata is incomplete.");
@@ -151,46 +210,9 @@ export function validateBackup(raw: unknown, expectedScope?: BackupScope): any {
     return expectedDeadline > Date.now();
   }).map((counter: AnyRecord) => ({ ...projectCounter(Object.fromEntries(Object.entries(counter).filter(([key]) => !["deletedAt", "retainedUntil"].includes(key))), true), deletedAt: Number(counter.deletedAt), retainedUntil: Number(counter.retainedUntil) })) : [];
   for (const counter of trash) { if (ids.has(String(counter.id))) throw new Error("Active and retained counter identities must be unique."); ids.add(String(counter.id)); }
-  const validateWorkspaceReferences = (workspace: unknown, validateReferences: boolean) => {
-    if (workspace == null) return;
-    if (typeof workspace !== "object" || Array.isArray(workspace)) throw new Error("Workspace customization is invalid.");
-    const items = (workspace as AnyRecord).items;
-    if (items == null) return;
-    if (!Array.isArray(items)) throw new Error("Workspace items are invalid.");
-    for (const item of items) {
-      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-      const value = item as AnyRecord;
-      if (validateReferences && value.counterId != null && !ids.has(String(value.counterId))) throw new Error("Workspace counter reference is invalid.");
-      if (validateReferences && value.folderId != null && !folderIds.has(String(value.folderId))) throw new Error("Workspace folder reference is invalid.");
-    }
-  };
-  validateWorkspaceReferences(sections.workspace, value.scope === "all");
+  validateWorkspaceSection(sections.workspace, ids, folderIds, value.scope === "all");
   const expiredRetainedIds = new Set((Array.isArray(sections.trash) ? sections.trash : []).filter((counter: AnyRecord) => typeof counter.deletedAt === "number" && typeof counter.retainedUntil === "number" && counter.retainedUntil <= Date.now()).map((counter: AnyRecord) => String(counter.id)));
-  const validateLinked = (section: unknown, name: string) => {
-    if (section == null) return {};
-    if (typeof section !== "object" || Array.isArray(section)) throw new Error(`${name} section is invalid.`);
-    const linked = structuredClone(section) as AnyRecord;
-    for (const [id, record] of Object.entries(linked)) {
-       if (expiredRetainedIds.has(String(id))) { delete linked[id]; continue; }
-       if (!ids.has(String(id))) throw new Error(`${name} references an unselected counter.`);
-       if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error(`${name} record is invalid.`);
-        if (name === "Customization") linked[id] = projectCustomization(record);
-        if (name === "Scripts" && (Object.keys(record).some((key) => !["source", "language", "enabled"].includes(key)) || !["tallyscript", "javascript"].includes((record as AnyRecord).language) || typeof (record as AnyRecord).enabled !== "boolean")) throw new Error("Script record fields are invalid.");
-       if (name === "Scripts") {
-         if (typeof (record as AnyRecord).source !== "string") throw new Error("Script source is invalid.");
-         linked[id] = { source: (record as AnyRecord).source, language: (record as AnyRecord).language, enabled: false };
-       }
-    }
-    return linked;
-  };
-  const scripts = validateLinked(sections.scripts, "Scripts");
-  const counterCustomizations = validateLinked(sections.counterCustomizations, "Customization");
-  if ((value.scope === "super" || value.scope === "all") && (!sections.preferences || typeof sections.preferences !== "object")) throw new Error("Presentation preferences are missing.");
-  if (value.scope === "all" && sections.preferences && !Object.prototype.hasOwnProperty.call(sections.preferences, "theme")) sections.preferences.theme = "light";
-  const preferenceKeys: string[] = value.scope === "all" ? ["density", "columns", "numberSize", "showBounds", "animations", "defaultColor", "trashEnabled", "syncTrash", "theme"] : [...PRESENTATION_KEYS];
-  if ((value.scope === "super" || value.scope === "all") && (Object.keys(sections.preferences).length !== preferenceKeys.length || Object.keys(sections.preferences).some((key) => !preferenceKeys.includes(key)))) throw new Error("Preference section keys are invalid.");
-  const preferenceValues: AnyRecord = { density: ["compact", "comfortable", "spacious"], columns: ["auto", "2", "3", "4"], numberSize: ["small", "standard", "large"], showBounds: "boolean", animations: "boolean", defaultColor: /^#[0-9a-f]{6}$/i, trashEnabled: "boolean", syncTrash: "boolean", theme: ["light", "dark"] };
-  if (value.scope === "super" || value.scope === "all") for (const key of preferenceKeys) { const expected = preferenceValues[key]; const actual = sections.preferences[key]; if (expected === "boolean" ? typeof actual !== "boolean" : expected instanceof RegExp ? typeof actual !== "string" || !expected.test(actual) : !expected.includes(actual)) throw new Error("Preference value is invalid."); }
-  const preferences = (value.scope === "super" || value.scope === "all") ? Object.fromEntries(preferenceKeys.map((key) => [key, sections.preferences[key]])) : undefined;
+  const { scripts, counterCustomizations } = validateLinkedSections(sections, ids, expiredRetainedIds);
+  const preferences = validatePreferenceSection(sections.preferences, value.scope);
   return { format: value.format, version: value.version, scope: value.scope, exportedAt: value.exportedAt, included: [...value.included], sections: { ...sections, counters, folders, trash, scripts, counterCustomizations, ...(preferences ? { preferences } : {}) } };
 }

@@ -31,7 +31,10 @@ export type SyncState = (typeof SYNC_STATES)[number];
 
 export function eligibleWorkspace(input: { counters: PersistedCounter[]; trash: PersistedCounter[]; folders: Folder[]; preferences: PersistedPreferences; superSettings: PersistedSuperSettings; scripts: PersistedScripts }) {
   const preferences = normalizePreferences(input.preferences);
-  const eligibleCounterIds = new Set(input.counters.filter((counter) => !counter.localOnly).map((counter) => String(counter.id)));
+  const eligibleCounterIds = new Set([
+    ...input.counters.filter((counter) => !counter.localOnly).map((counter) => String(counter.id)),
+    ...input.trash.filter((counter) => !counter.localOnly && preferences.syncTrash).map((counter) => String(counter.id)),
+  ]);
   const sourceWorkspace = input.superSettings?.uiCustomizations as WorkspaceData | undefined;
   const workspace = sourceWorkspace && typeof sourceWorkspace === "object" && !Array.isArray(sourceWorkspace)
     ? {

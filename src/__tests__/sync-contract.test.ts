@@ -32,6 +32,19 @@ describe("revision-aware eligible sync contract", () => {
     expect(workspace.scripts).toEqual({ "2": { source: "y" } });
     expect(workspace).not.toHaveProperty("history");
   });
+  it("projects complete retained non-local bundles when cloud Trash is enabled", () => {
+    const workspace = eligibleWorkspace({
+      counters: [{ id: "active", localOnly: false }],
+      trash: [{ id: "retained", localOnly: false, deletedAt: 1, retainedUntil: 2 }],
+      folders: [],
+      preferences: { syncTrash: true },
+      superSettings: { uiCustomizations: {}, counterCustomizations: { retained: { accent: "blue" } } },
+      scripts: { retained: { source: "add 1", language: "tallyscript", enabled: false } },
+    });
+    expect(workspace.counters.map((counter) => counter.id)).toEqual(["active", "retained"]);
+    expect(workspace.scripts).toHaveProperty("retained");
+    expect(workspace.counterCustomizations).toHaveProperty("retained");
+  });
   it("projects workspace elements without Local counter references", () => {
     const uiCustomizations = {
       theme: "midnight",

@@ -713,39 +713,39 @@ export function AuthModal({
             </div>
           </>
         ) : <>
-        <div className="account-setting-row">
-           <SettingToggle label="Anonymize shares" description="Recipients will see “A Tally user” instead of your username." checked={sharingPreferences.anonymizeShares} onChange={(checked) => setSharingPreferences((current) => ({ ...current, anonymizeShares: checked }))} />
-        </div>
-        <div className="account-setting-row">
-           <SettingToggle label="Lock sending with a PIN" description="Require a 6-digit PIN whenever you send a counter copy." checked={sharingPreferences.copySharingPinEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingPinEnabled: checked }))} />
-        </div>
-        {sharingPreferences.copySharingPinEnabled && (
-          <label className="account-pin-field">
-            {hasSharingPin ? "New sharing PIN (optional)" : "Sharing PIN"}
-            <input
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              value={sharingPin}
-              onChange={(event) =>
-                setSharingPin(
-                  event.target.value.replace(/\D/g, "").slice(0, 6),
-                )
-              }
-              placeholder={hasSharingPin ? "Leave blank to keep it" : "6 digits"}
-              autoComplete="off"
-            />
-          </label>
-        )}
-        <div className="account-setting-row account-sharing-disable">
-           <SettingToggle label="Receive counter copies" description="Turn this off to decline incoming copies. You can still send copies to other users." checked={sharingPreferences.copySharingEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingEnabled: checked }))} />
-        </div>
-        <div className="account-setting-row">
-           <SettingToggle label="Receive group invitations" description="Allow group owners to invite you to shared counters." checked={sharingPreferences.receiveGroupInvites} onChange={(checked) => setSharingPreferences((current) => ({ ...current, receiveGroupInvites: checked }))} />
-        </div>
-        {status && <div className="auth-status">{status}</div>}
-        <div className="account-settings-actions">
+          <div className="account-setting-row">
+            <SettingToggle label="Anonymize shares" description="Recipients will see “A Tally user” instead of your username." checked={sharingPreferences.anonymizeShares} onChange={(checked) => setSharingPreferences((current) => ({ ...current, anonymizeShares: checked }))} />
+          </div>
+          <div className="account-setting-row">
+            <SettingToggle label="Lock sending with a PIN" description="Require a 6-digit PIN whenever you send a counter copy." checked={sharingPreferences.copySharingPinEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingPinEnabled: checked }))} />
+          </div>
+          {sharingPreferences.copySharingPinEnabled && (
+            <label className="account-pin-field">
+              {hasSharingPin ? "New sharing PIN (optional)" : "Sharing PIN"}
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={sharingPin}
+                onChange={(event) =>
+                  setSharingPin(
+                    event.target.value.replace(/\D/g, "").slice(0, 6),
+                  )
+                }
+                placeholder={hasSharingPin ? "Leave blank to keep it" : "6 digits"}
+                autoComplete="off"
+              />
+            </label>
+          )}
+          <div className="account-setting-row account-sharing-disable">
+            <SettingToggle label="Receive counter copies" description="Turn this off to decline incoming copies. You can still send copies to other users." checked={sharingPreferences.copySharingEnabled} onChange={(checked) => setSharingPreferences((current) => ({ ...current, copySharingEnabled: checked }))} />
+          </div>
+          <div className="account-setting-row">
+            <SettingToggle label="Receive group invitations" description="Allow group owners to invite you to shared counters." checked={sharingPreferences.receiveGroupInvites} onChange={(checked) => setSharingPreferences((current) => ({ ...current, receiveGroupInvites: checked }))} />
+          </div>
+          {status && <div className="auth-status">{status}</div>}
+          <div className="account-settings-actions">
           <button
             type="button"
             onClick={() => {
