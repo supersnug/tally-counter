@@ -18,7 +18,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { applyLimitEdit } from "../features/counters/operations";
-import { counterSaveTransitions } from "../pages/countersPageWorkflows";
+import { counterSaveTransitions } from "../pages/countersPageActivity";
 
 describe("counter transition history", () => {
   it("records one quick-limit clamp in history and session", () => {

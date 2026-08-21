@@ -18,7 +18,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { createBundleRepository, enterTrash } from "../features/counters/bundle";
-import { counterSaveTransitions } from "../pages/countersPageWorkflows";
+import { counterSaveTransitions } from "../pages/countersPageActivity";
 
 const counter = { id: "counter-1", name: "Bundle", value: 3, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, folderId: null, tags: [] };
 

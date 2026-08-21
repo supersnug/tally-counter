@@ -17,7 +17,7 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_STORAGE_KEYS, UNAVAILABLE_STORAGE } from '../pages/countersPagePolicies';
+import { ACTIVITY_STORAGE_KEYS, UNAVAILABLE_STORAGE } from '../pages/countersPageData';
 
 describe('CountersPage policy seams', () => {
   it('keeps activity persistence keys centralized and recovery storage inert', () => {

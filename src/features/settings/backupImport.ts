@@ -102,7 +102,9 @@ export function createImportPlan(current: ImportState, session: ImportSession, o
   const sections = candidate.sections;
   const importedCounters = scope === "counters" || scope === "all" ? sections.counters : currentCounters;
   const oldActiveIds = new Set(currentCounters.map((item) => String(item.id)));
-  const affectedInvocationIds = scope === "super" ? new Set<string>() : oldActiveIds;
+  const affectedInvocationIds = scope === "super"
+    ? new Set<string>()
+    : new Set([...oldActiveIds, ...(scope === "all" ? trashRecords.map((item) => String(item.id)) : [])]);
   const mergeFolders = () => {
     if (scope === "all") return { folders: sections.folders, ids: new Map() };
     const result = folderRecords.map((folder) => ({ ...folder }));

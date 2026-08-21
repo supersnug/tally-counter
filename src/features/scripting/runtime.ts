@@ -17,17 +17,27 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 export type ScriptRecord = { source: string; language: "tallyscript" | "javascript"; enabled: false };
-export type Invocation = { id: string; counterId: string; controller: AbortController };
+export type Invocation = { id: string; counterId: string; controller: AbortController; done: Promise<void> };
 
 export function createInvocationRegistry() {
   const active = new Map<string, Invocation>();
+  const stopping = new Map<string, Invocation>();
   const start = (counterId: string) => {
     active.get(counterId)?.controller.abort();
-    const invocation = { id: crypto.randomUUID(), counterId, controller: new AbortController() };
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => { resolveDone = resolve; });
+    const invocation = { id: crypto.randomUUID(), counterId, controller: new AbortController(), done, resolveDone };
     active.set(counterId, invocation);
     return invocation;
   };
-  const stop = (counterId: string) => { const invocation = active.get(counterId); invocation?.controller.abort(); active.delete(counterId); return invocation; };
+  const stop = (counterId: string) => { const invocation = active.get(counterId); if (invocation) stopping.set(invocation.id, invocation); invocation?.controller.abort(); active.delete(counterId); return invocation; };
+  const finish = (invocation: Invocation) => { stopping.delete(invocation.id); (invocation as Invocation & { resolveDone: () => void }).resolveDone(); };
+  const waitFor = async (counterIds: Iterable<string>) => {
+    await Promise.all([...counterIds].map((id) => {
+      const invocation = active.get(String(id));
+      return invocation?.done || [...stopping.values()].find((candidate) => candidate.counterId === String(id))?.done;
+    }).filter(Boolean));
+  };
   const isCurrent = (invocation: Invocation) => active.get(invocation.counterId)?.id === invocation.id && !invocation.controller.signal.aborted;
-  return { active, start, stop, isCurrent };
+  return { active, start, stop, finish, waitFor, isCurrent };
 }

@@ -17,7 +17,7 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, expect, it } from "vitest";
-import { selectHistoryCandidate } from "../pages/countersPageWorkflows";
+import { selectHistoryCandidate } from "../pages/countersPageActivity";
 
 describe("history workflow candidate selection", () => {
   const counters = [{ id: "first" }, { id: "second" }];

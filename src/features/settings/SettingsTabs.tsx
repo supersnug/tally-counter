@@ -16,13 +16,12 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
-import { useEffect } from 'react';
-import { persistBundleState } from '../features/counters/bundle';
+import type { ReactNode } from 'react';
 
-export function useBundlePersistence({ storage, hydrated, counters, trash, scripts, customizations, onError }) {
-  useEffect(() => {
-    if (!hydrated) return;
-    try { persistBundleState(storage, { active: counters, retained: trash, scripts, customizations }); }
-    catch { onError(); }
-  }, [storage, hydrated, counters, trash, scripts, customizations, onError]);
+type SettingsTab = { id: string; label: ReactNode };
+
+export function SettingsTabs({ tabs, selected, onSelect }: { tabs: SettingsTab[]; selected: string; onSelect: (id: string) => void }) {
+  return <nav className="settings-tabs" aria-label="Settings sections">
+    {tabs.map((tab) => <button key={tab.id} className={selected === tab.id ? 'active' : ''} onClick={() => onSelect(tab.id)}>{tab.label}</button>)}
+  </nav>;
 }
