@@ -1,7 +1,26 @@
+/*
+ * This file is part of Tally.
+ *
+ * Copyright (C) 2026 Tally contributors
+ *
+ * Tally is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, version 3 of the
+ * License.
+ *
+ * Tally is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with Tally. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { useEffect, useState } from "react";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { CounterCard } from "../counters/CounterCard";
 import { TRASH_LIFETIME } from "../counters/model";
+import { FocusDialog } from "../../shared/components/FocusDialog";
 
 const formatTrashTime = (milliseconds) => {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000)),
@@ -19,6 +38,7 @@ export function TrashModal({
   showBounds,
   showLocalBanner,
   onChange,
+  onReset = (counter) => onChange(counter.id, counter.start - counter.value),
   onEdit,
   onEmbed,
   onRestore,
@@ -35,13 +55,8 @@ export function TrashModal({
   }, []);
   return (
     <>
-      <div
-        className="modal-backdrop"
-        onMouseDown={(event) =>
-          event.target === event.currentTarget && onClose()
-        }
-      >
-        <div className="modal trash-modal">
+      <FocusDialog title="Recently deleted" onClose={onClose} className="trash-modal">
+        <div className="trash-modal">
           <div className="modal-head">
             <div>
               <span>TRASH</span>
@@ -88,9 +103,7 @@ export function TrashModal({
                     onEdit={() => onEdit(counter)}
                     onEmbed={() => onEmbed(counter)}
                     onDelete={() => setPendingDelete(counter)}
-                    onReset={() =>
-                      onChange(counter.id, counter.start - counter.value)
-                    }
+                    onReset={() => onReset(counter)}
                   />
                 </div>
               ))}
@@ -103,16 +116,11 @@ export function TrashModal({
             </div>
           )}
         </div>
-      </div>
+      </FocusDialog>
       {pendingDelete && (
-        <div
-          className="modal-backdrop trash-confirm-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setPendingDelete(null)
-          }
-        >
+        <FocusDialog title={`Delete “${pendingDelete.name}” forever?`} onClose={() => setPendingDelete(null)} className="trash-confirm-backdrop trash-confirm-modal">
           <div
-            className="modal trash-confirm-modal"
+            className="trash-confirm-modal"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="trash-confirm-title"
@@ -146,17 +154,12 @@ export function TrashModal({
               </button>
             </div>
           </div>
-        </div>
+        </FocusDialog>
       )}
       {pendingDeleteAll && (
-        <div
-          className="modal-backdrop trash-confirm-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setPendingDeleteAll(false)
-          }
-        >
+        <FocusDialog title={`Delete all ${items.length} counters forever?`} onClose={() => setPendingDeleteAll(false)} className="trash-confirm-backdrop trash-confirm-modal">
           <div
-            className="modal trash-confirm-modal"
+            className="trash-confirm-modal"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="trash-delete-all-title"
@@ -186,7 +189,7 @@ export function TrashModal({
               </button>
             </div>
           </div>
-        </div>
+        </FocusDialog>
       )}
     </>
   );

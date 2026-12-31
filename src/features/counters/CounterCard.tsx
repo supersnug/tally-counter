@@ -1,3 +1,21 @@
+/*
+ * This file is part of Tally.
+ *
+ * Copyright (C) 2026 Tally contributors
+ *
+ * Tally is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, version 3 of the
+ * License.
+ *
+ * Tally is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with Tally. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -12,6 +30,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getGoals, type AnyRecord } from "./model";
+import { directionalProgress } from "./progress";
 
 export function isComplete(c) {
   const goals = getGoals(c);
@@ -21,21 +40,22 @@ export function isComplete(c) {
   return direction === "less" ? c.value <= finalGoal : c.value >= finalGoal;
 }
 
-const counterPartStyle = (
+export const counterPartStyle = (
   customization,
   type,
   { button = false, fixed = false } = {},
 ) => {
   const part = customization?.parts?.[type] || {};
-  if (part.hidden) return { display: "none" };
+  const required = ["title", "count", "add", "settings", "delete"].includes(type);
+  if (part.hidden && !required) return { display: "none" };
   const x = part.x || 0,
     y = part.y || 0,
     rotation = part.rotation || 0,
     scaleX = part.scaleX || 1,
     scaleY = part.scaleY || 1;
   if (button && !fixed)
-    return {
-      transform: `translate(${x}px,${y}px) rotate(${rotation}deg)`,
+     return {
+      transform: `translate(${x}px,${y}px) rotate(${rotation}deg) scale(${scaleX},${scaleY})`,
       width: part.width || undefined,
       height: part.height || undefined,
     };
@@ -63,6 +83,8 @@ export function CounterCard({
   canEdit = true,
   canDelete = true,
   onDragStart = null,
+  tabIndex = undefined,
+  onKeyDown = null,
 }: AnyRecord) {
   const goals = getGoals(c);
   const [visualValue, setVisualValue] = useState(c.value);
@@ -96,24 +118,21 @@ export function CounterCard({
     direction === "less" ? visualValue <= goal : visualValue >= goal;
   const completedCount = goals.filter(reached).length;
   const nextGoal = goals.find((goal) => !reached(goal));
+  const boundedProgress = (value) => Math.max(0, Math.min(100, value));
+  const activeIndex = complete ? goals.length : completedCount;
   const directedProgress = (value, from, to) => {
     const distance = direction === "less" ? from - to : to - from;
     const travelled = direction === "less" ? from - value : value - from;
     if (distance <= 0) return reached(to) ? 100 : 0;
     return (travelled / distance) * 100;
   };
-  const boundedProgress = (value) => Math.max(0, Math.min(100, value));
-  const activeIndex = complete ? goals.length : completedCount;
-  const activeOrigin = activeIndex > 0 ? goals[activeIndex - 1] : c.start;
-  const nextProgress =
-    nextGoal == null
-      ? 100
-      : directedProgress(visualValue, activeOrigin, nextGoal);
-  const finalProgress = directedProgress(visualValue, c.start, goals.at(-1));
-  const maximumProgress =
-    c.max == null || c.max === c.start
-      ? null
-      : ((visualValue - c.start) / (c.max - c.start)) * 100;
+  const firstAnchorValid = direction === "less" ? c.start >= (nextGoal ?? c.start) : c.start <= (nextGoal ?? c.start);
+  const limitAnchor = direction === "less" ? c.max : c.min;
+  const activeOrigin = activeIndex > 0 ? goals[activeIndex - 1] : firstAnchorValid ? c.start : limitAnchor == null ? undefined : limitAnchor;
+  const sharedProgress = directionalProgress(c, visualValue);
+  const nextProgress = sharedProgress.next ?? 100;
+  const finalProgress = sharedProgress.final ?? 100;
+  const maximumProgress = sharedProgress.maximum;
   const atMin = c.min != null && c.value <= c.min;
   const atMax = c.max != null && c.value >= c.max;
   const renderQuickSetting = (raw) => {
@@ -170,6 +189,8 @@ export function CounterCard({
       data-counter-id={c.id}
       draggable={Boolean(onDragStart)}
       onDragStart={(event) => onDragStart?.(event, c)}
+      tabIndex={tabIndex}
+      onKeyDown={onKeyDown}
       style={{ "--accent": c.color, "--delay": `${index * 60}ms` }}
     >
       {c.localOnly && showLocalBanner && (
@@ -182,7 +203,7 @@ export function CounterCard({
         <div className="card-actions">
           <button
             data-counter-part="embed"
-            style={counterPartStyle(customization, "embed", { fixed: true })}
+            style={counterPartStyle(customization, "embed")}
             onClick={onEmbed}
             title="Embed"
           >
@@ -195,7 +216,7 @@ export function CounterCard({
           )}
           <button
             data-counter-part="reset"
-            style={counterPartStyle(customization, "reset", { fixed: true })}
+            style={counterPartStyle(customization, "reset")}
             onClick={onReset}
             disabled={!canReset}
             title="Reset"
@@ -204,7 +225,7 @@ export function CounterCard({
           </button>
           <button
             data-counter-part="settings"
-            style={counterPartStyle(customization, "settings", { fixed: true })}
+            style={counterPartStyle(customization, "settings")}
             onClick={onEdit}
             disabled={!canEdit}
             title="Settings"
@@ -213,7 +234,7 @@ export function CounterCard({
           </button>
           <button
             data-counter-part="delete"
-            style={counterPartStyle(customization, "delete", { fixed: true })}
+            style={counterPartStyle(customization, "delete")}
             onClick={onDelete}
             disabled={!canDelete}
             title="Delete"

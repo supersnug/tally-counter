@@ -1,5 +1,22 @@
+-- This file is part of Tally.
+--
+-- Copyright (C) 2026 Tally contributors
+--
+-- Tally is free software: you can redistribute it and/or modify
+-- it under the terms of the GNU Affero General Public License as
+-- published by the Free Software Foundation, version 3 of the
+-- License.
+--
+-- Tally is distributed in the hope that it will be useful,
+-- but WITHOUT ANY WARRANTY; without even the implied warranty of
+-- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+-- GNU Affero General Public License for more details.
+--
+-- You should have received a copy of the GNU Affero General Public License
+-- along with Tally. If not, see <https://www.gnu.org/licenses/>.
+
 begin;
-select plan(15);
+select plan(20);
 
 select is_empty('select * from public.tally_maintenance', 'starts in normal mode');
 select is_empty('select * from public.tally_maintenance_authorized_users', 'starts without exceptions');
@@ -36,6 +53,22 @@ select throws_ok(
   '42501', null, 'fullscreen mode blocks personal cloud upserts'
 );
 select throws_ok(
+  $$select public.update_user_data_revision(0, '81000000-0000-0000-0000-000000000003', '[]', '{}', '{}', '{}', '[]')$$,
+  '42501', 'Cloud sync is paused for maintenance', 'fullscreen mode blocks revision uploads'
+);
+select throws_ok(
+  $$select public.update_user_data_revision(0, '81000000-0000-0000-0000-000000000003', '[]', '{}', '{}', '{}')$$,
+  '42501', 'Cloud sync is paused for maintenance', 'fullscreen mode also blocks legacy revision uploads'
+);
+select throws_ok(
+  $$select public.send_counter_copy_from_source('counter', 'maintenance-member@example.test')$$,
+  '42501', 'Cloud sync is paused for maintenance', 'fullscreen mode blocks copying from the cloud workspace'
+);
+select throws_ok(
+  $$select public.claim_counter_copy(-1, '81000000-0000-0000-0000-000000000003')$$,
+  '42501', 'Cloud sync is paused for maintenance', 'fullscreen mode blocks accepting a copy into the cloud workspace'
+);
+select throws_ok(
   $$insert into public.tally_maintenance_authorized_users (user_id) values ('81000000-0000-0000-0000-000000000002')$$,
   '42501', null, 'signed-in users cannot grant themselves an exception'
 );
@@ -46,6 +79,10 @@ select results_eq(
   $$update public.user_data set counters = '[]' returning user_id$$,
   $$values ('81000000-0000-0000-0000-000000000001'::uuid)$$,
   'authorized accounts can still sync, with ownership enforced'
+);
+select is(
+  public.update_user_data_revision(0, '81000000-0000-0000-0000-000000000003', '[]', '{}', '{}', '{}', '[]'),
+  1::bigint, 'authorized accounts can upload revisions'
 );
 
 reset role;

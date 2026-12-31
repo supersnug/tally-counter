@@ -1,5 +1,24 @@
+/*
+ * This file is part of Tally.
+ *
+ * Copyright (C) 2026 Tally contributors
+ *
+ * Tally is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, version 3 of the
+ * License.
+ *
+ * Tally is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with Tally. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { History, Redo2, RotateCcw, TrendingUp, Undo2, X } from "lucide-react";
 import type { AnyRecord } from "../counters/model";
+import { FocusDialog } from "../../shared/components/FocusDialog";
 
 const actionLabel = (kind: string) => ({
   increment: "Added",
@@ -38,14 +57,13 @@ function ValueChart({ entries, counter }: AnyRecord) {
   </div>;
 }
 
-export function HistoryModal({ counters, history, redoStack = [], selectedId, onSelectedId, onUndo, onRedo, onClear, onClose }: AnyRecord) {
+export function HistoryModal({ counters, history, redoStack = [], selectedId, onSelectedId, onUndo, onRedo, onClear, onClearAll, onClose, quarantineCount = 0, onDeleteQuarantine, onExportQuarantine, persistenceStatus = "" }: AnyRecord) {
   const counter = counters.find((item) => String(item.id) === String(selectedId)) || counters[0];
   const entries = counter
     ? history.filter((entry) => String(entry.id) === String(counter.id)).sort((a, b) => b.time - a.time)
     : [];
   const canRedo = counter && redoStack.some((entry) => String(entry.id) === String(counter.id));
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <div className="modal utility-modal history-modal">
+  return <FocusDialog title="History & charts" onClose={onClose} className="utility-modal history-modal">
       <div className="modal-head"><div><span>LOCAL ACTIVITY</span><h2>History & charts</h2></div><button type="button" onClick={onClose}><X /></button></div>
       {counters.length ? <>
         <label className="history-counter-picker">Counter
@@ -64,7 +82,8 @@ export function HistoryModal({ counters, history, redoStack = [], selectedId, on
           {!entries.length && <div className="history-empty"><History /><b>No activity yet</b><span>Count, reset, or set a value to begin this chart.</span></div>}
         </div>
       </> : <div className="history-empty"><History /><b>No counters yet</b><span>Create a counter to start recording local history.</span></div>}
-      <div className="modal-footer"><button className="cancel" type="button" disabled={!history.length} onClick={onClear}><RotateCcw /> Clear history</button><button className="save" type="button" onClick={onClose}>Done</button></div>
-    </div>
-  </div>;
+      {persistenceStatus && <div role="status" className="history-recovery">{persistenceStatus}</div>}
+      {quarantineCount > 0 && <div role="status" className="history-recovery"><b>{quarantineCount} malformed activity entries quarantined.</b><button type="button" onClick={onExportQuarantine}>Export recovery data</button><button type="button" onClick={onDeleteQuarantine}>Delete quarantine</button></div>}
+      <div className="modal-footer"><button className="cancel" type="button" disabled={!entries.length} onClick={() => onClear(counter?.id)}><RotateCcw /> Clear counter history</button><button className="cancel" type="button" disabled={!history.length} onClick={onClearAll}><RotateCcw /> Delete all history</button><button className="save" type="button" onClick={onClose}>Done</button></div>
+  </FocusDialog>;
 }
