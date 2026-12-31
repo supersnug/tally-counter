@@ -185,6 +185,9 @@ declare
   snapshot jsonb; linked_script jsonb; linked_customization jsonb; share_id bigint;
 begin
   if sender is null then raise exception 'Authentication required'; end if;
+  if not public.tally_cloud_sync_allowed() then
+    raise exception 'Cloud sync is paused for maintenance' using errcode = '42501';
+  end if;
   select * into profile from public.profiles where id = sender;
   if not profile.copy_sharing_enabled then raise exception 'Copy sharing is disabled'; end if;
   if profile.copy_sharing_pin_enabled then
@@ -299,6 +302,9 @@ declare share public.counter_shares%rowtype; claim private.counter_copy_claims%r
   token text; script jsonb; customization jsonb; next_scripts jsonb; next_tally jsonb; destination uuid;
 begin
   if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
+  if local_only is not true and not public.tally_cloud_sync_allowed() then
+    raise exception 'Cloud sync is paused for maintenance' using errcode = '42501';
+  end if;
   select * into share from public.counter_shares as target_share where target_share.id=claim_counter_copy.share_id and target_share.recipient_id=(select auth.uid()) for update;
   if not found then raise exception 'Counter Copy is not available'; end if;
   if include_script and not share.offered_script then raise exception 'Script was not offered'; end if;

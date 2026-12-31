@@ -30,7 +30,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npx supabase start
       - name: Reset the local database from migrations
         run: npx supabase db reset --local
+      - name: Verify maintenance database policies
+        run: npx supabase test db --local
       - name: Run the real multi-user database boundary harness
         run: npm run verify:local-db

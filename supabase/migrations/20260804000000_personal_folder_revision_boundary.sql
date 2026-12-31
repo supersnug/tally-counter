@@ -123,6 +123,9 @@ declare
   prior_revision bigint;
 begin
   if uid is null then raise exception 'Authentication required'; end if;
+  if not public.tally_cloud_sync_allowed() then
+    raise exception 'Cloud sync is paused for maintenance' using errcode = '42501';
+  end if;
   if operation_id is null or expected_revision is null then
     raise exception 'Revision and operation identity are required';
   end if;
@@ -193,6 +196,9 @@ declare
   existing_folders jsonb;
 begin
   if uid is null then raise exception 'Authentication required'; end if;
+  if not public.tally_cloud_sync_allowed() then
+    raise exception 'Cloud sync is paused for maintenance' using errcode = '42501';
+  end if;
   select coalesce(folders, '[]'::jsonb) into existing_folders
   from public.user_data where user_id = uid;
   return public.update_user_data_revision(
