@@ -10,6 +10,10 @@ const MAINTENANCE_MODES = [
 ] as const;
 type MaintenanceMode = typeof MAINTENANCE_MODES[number];
 
+function MaintenanceMark() {
+  return <span className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>;
+}
+
 type MaintenanceStatus = {
   mode: MaintenanceMode | null;
   authorized: boolean;
@@ -87,18 +91,31 @@ export function MaintenanceGate({ children }: {
   const authorized = userId !== null && status?.userId === userId && status.authorized;
   const fullscreen = !authorized && mode?.endsWith('_fullscreen');
   const cloudSyncAllowed = authorized || (!fullscreen && !mode?.endsWith('_sync_off'));
-  const title = mode?.startsWith('bugfix_') ? "We're fixing bugs in Tally" : "We're updating Tally";
+  const titlePrefix = mode?.startsWith('bugfix_') ? "We're fixing bugs in" : "We're updating";
 
   return (
     <>
       {supabase && !status ? <div className="route-loading" role="status">Loading Tally…</div>
-        : fullscreen ? <main className="maintenance-screen"><h1>{title}</h1></main>
+        : fullscreen ? (
+          <div className="landing-page">
+            <main className="landing-main maintenance-screen">
+              <div className="brand"><MaintenanceMark /> TALLY</div>
+              <h1>{titlePrefix} <em>Tally</em></h1>
+            </main>
+          </div>
+        )
         : <>
           {mode && (
             <div className="maintenance-banner" role="status">
-              {title}. {cloudSyncAllowed
-                ? 'Some features might not work properly.'
-                : 'Some features will not work properly, and cloud syncs are disabled.'}
+              <div className="landing-main maintenance-banner-content">
+                <MaintenanceMark />
+                <p>
+                  <strong>{titlePrefix} Tally.</strong>{' '}
+                  {cloudSyncAllowed
+                    ? 'Some features might not work properly.'
+                    : 'Some features will not work properly, and cloud syncs are disabled.'}
+                </p>
+              </div>
             </div>
           )}
           {children(cloudSyncAllowed)}

@@ -42,24 +42,6 @@
 .stats-modal {
   position: relative;
 }
-.maintenance-screen {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  text-align: center;
-}
-.maintenance-banner {
-  padding: 12px 20px;
-  background: #fff1cf;
-  color: #482f11;
-  text-align: center;
-  font-weight: 700;
-}
-[data-theme="dark"] .maintenance-banner {
-  background: #49351d;
-  color: #fff1cf;
-}
 .modal.console-sign-in {
   width: min(440px, calc(100% - 32px));
   margin: auto;
@@ -2896,6 +2878,56 @@ footer a:hover {
 .landing-hero h1 em {
   font-family: "Playfair Display";
   color: #ef6a47;
+}
+.maintenance-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding-block: clamp(40px, 10vh, 120px);
+}
+.maintenance-screen h1 {
+  max-width: 15ch;
+  margin: 28px 0 0;
+  padding-top: 26px;
+  border-top: 1px solid #d8d3c8;
+  font-size: clamp(40px, 8.5vw, 108px);
+  line-height: 0.98;
+  letter-spacing: -0.07em;
+  text-wrap: balance;
+}
+.maintenance-screen h1 em {
+  font-family: "Playfair Display", Georgia, serif;
+  color: #b44329;
+}
+.maintenance-banner {
+  background: #f8ede6;
+  color: #4e3931;
+  border-bottom: 1px solid #e1cbbf;
+}
+.maintenance-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 9px;
+}
+.maintenance-banner p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+[data-theme="dark"] .maintenance-screen h1 {
+  border-color: #383833;
+}
+[data-theme="dark"] .maintenance-screen h1 em {
+  color: #ff977b;
+}
+[data-theme="dark"] .maintenance-banner {
+  background: #322621;
+  color: #f0e4dc;
+  border-color: #594138;
 }
 .landing-hero > p {
   font-size: 17px;
