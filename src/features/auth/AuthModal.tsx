@@ -22,6 +22,7 @@ import { supabase } from "../../lib/supabase";
 import { GroupSettings, GroupSettingsBoundary } from "../groups/SharedGroups";
 import { FocusDialog } from "../../shared/components/FocusDialog";
 import { SettingToggle } from "../../shared/components/SettingToggle";
+import { normalizeUsername, signIn } from "./signIn";
 
 const PASSWORD_SYMBOLS = "!@#$%^&*()_+-=[]{};'\\:\"|<>?,./`~";
 const passwordChecks = (password) => ({
@@ -35,7 +36,6 @@ const passwordChecks = (password) => ({
 });
 const validPassword = (password) =>
   Object.values(passwordChecks(password)).every(Boolean);
-const normalizeUsername = (value) => value.trim().toLowerCase();
 const validUsername = (value) =>
   /^[a-z0-9_]{3,24}$/.test(normalizeUsername(value));
 
@@ -90,6 +90,7 @@ export function AuthModal({
   sessionGeneration = 0,
   configured,
   syncStatus,
+  cloudSyncAllowed = true,
   onDeleted,
   onClose,
 }) {
@@ -185,32 +186,21 @@ export function AuthModal({
     }
     setBusy(true);
     setStatus("");
-    let result;
-    if (mode === "signup")
-      result = await supabase.auth.signUp({
-        email,
-        password,
-        options: { data: { username: normalizeUsername(username) } },
-      });
-    else if (email.includes("@"))
-      result = await supabase.auth.signInWithPassword({ email, password });
-    else {
-      const login = await supabase.functions.invoke("username-login", {
-        body: { username: normalizeUsername(email), password },
-      });
-      if (login.error || !login.data?.access_token) {
-        setBusy(false);
-        setStatus(login.data?.error || "Invalid username or password.");
-        return;
-      }
-      result = await supabase.auth.setSession({
-        access_token: login.data.access_token,
-        refresh_token: login.data.refresh_token,
-      });
+    if (mode === "signin") {
+      const error = await signIn(email, password);
+      setBusy(false);
+      if (error) setStatus(error);
+      else onClose();
+      return;
     }
+    const result = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { username: normalizeUsername(username) } },
+    });
     setBusy(false);
     if (result.error) setStatus(result.error.message);
-    else if (mode === "signup" && !result.data.session) {
+    else if (!result.data.session) {
       setPendingEmail(email);
       setFlow("signup-token");
       setToken("");
@@ -799,7 +789,7 @@ export function AuthModal({
           </button>
         </div>
         <span>
-          <Cloud /> {syncStatus}
+          {cloudSyncAllowed && <Cloud />} {syncStatus}
         </span>
         <p>
           Your counters and preferences sync automatically while you’re signed

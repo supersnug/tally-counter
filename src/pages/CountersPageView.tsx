@@ -103,9 +103,9 @@ export type CountersPageViewModel = {
   actions: Record<string, any>;
   services: Record<string, any>;
 };
-export type CountersPageViewProps = { view: CountersPageViewModel };
+export type CountersPageViewProps = { view: CountersPageViewModel; cloudSyncAllowed: boolean };
 
-export function CountersPageView({ view }: CountersPageViewProps) {
+export function CountersPageView({ view, cloudSyncAllowed }: CountersPageViewProps) {
   const { state, actions, services } = view;
   const { counters, trash, folders, preferences, superSettings, scripts } = state.workspace;
   const { startupRecovery, storageReady, localStorage, editing, editingTrash, embedding, sharingCounter, history, historyQuarantine, sessionLedger, activityPersistenceStatus, activityDurable, redoStack, undoBranches, historyCounterId, counterSearch, tagFilter, organizationNotice, draggedFolder, currentFolder, newFolderOpen, newFolderName, renamingFolder, draggedCounterId, menu, superEditorOpen, statResets, session, sessionGeneration, copySharing, sharedGroups, workspaceTab, bundleHydrated, authOpen, syncReady, syncStatus, syncConflict, singletonChoices, authNotice, countersRef, trashRef, superSettingsRef, durableSuperSettings, scriptExecutions, runningScripts, scriptErrors, setStorageReady, setOrganizationNotice, setCounters, setTrash, setEditing, setEditingTrash, setEmbedding, setSharingCounter, setHistory, setHistoryQuarantine, setSessionLedger, setActivityPersistenceStatus, setRedoStack, setUndoBranches, setHistoryCounterId, setCounterSearch, setTagFilter, setFolders, setDraggedFolder, setCurrentFolder, setNewFolderOpen, setNewFolderName, setRenamingFolder, setDraggedCounterId, setMenu, setSuperEditorOpen, setStatResets, setSession, setWorkspaceTab, setAuthOpen, setSyncReady, setSyncStatus, setSyncConflict, setSingletonChoices, setAuthNotice, setSuperSettings, setPreferences, setScripts, setRunningScripts, setScriptErrors, theme, onThemeChange, navigateTo, shutdownTimeoutMs, shutdownStorage, setValue, change, reset, undoLatest, redoLatest, clearHistory, clearAllHistory, sessionHistory, saveScript, stopScript, executeScript, shutdown, controlledShutdown, retryShutdown, importBackup, patchCounter, save, edit, create, removeSuperItem, updateSuperItem, commitBundleState, removeCounter, restoreCounter, permanentlyDeleteTrashCounters, permanentlyDeleteActiveCounter, changeTrash, pendingPermanentDelete, cancelPermanentDelete, confirmPermanentDelete, resolveSyncConflict, acceptCounterCopy, denyCounterCopy, tags, filteringCounters, currentFolderPath, descendants, displayedCounters, childFolders, folderSegments, moveCounterToFolder, acceptFolderDrop, createFolder, renameFolder, deleteLocalFolder, recoverStorage } = { ...state, ...actions, ...services };
@@ -158,8 +158,8 @@ export function CountersPageView({ view }: CountersPageViewProps) {
             onClick={() => setAuthOpen(true)}
             title={session?.user?.email || "Sign in"}
           >
-            {session ? <Cloud /> : <User />}
-            <span>{session ? syncStatusCopy(syncStatus) : "Sign in"}</span>
+            {session && cloudSyncAllowed ? <Cloud /> : <User />}
+            <span>{session ? (cloudSyncAllowed ? syncStatusCopy(syncStatus) : "Sync paused") : "Sign in"}</span>
           </button>
           <button className="header-tool" onClick={() => setMenu("trash")}>
             <Trash2 />{" "}
@@ -323,7 +323,7 @@ export function CountersPageView({ view }: CountersPageViewProps) {
         />
         <div>
           <span>
-            {session
+            {session && cloudSyncAllowed
               ? "Saved on this device and synced to the cloud"
               : "Saved automatically on this device"}
           </span>
@@ -558,7 +558,8 @@ export function CountersPageView({ view }: CountersPageViewProps) {
           session={session}
           sessionGeneration={sessionGeneration.current}
           configured={supabaseConfigured}
-          syncStatus={syncStatus}
+          syncStatus={cloudSyncAllowed ? syncStatus : "Sync paused"}
+          cloudSyncAllowed={cloudSyncAllowed}
           onDeleted={() => {
             setAuthOpen(false);
             setAuthNotice(
@@ -568,7 +569,7 @@ export function CountersPageView({ view }: CountersPageViewProps) {
           onClose={() => setAuthOpen(false)}
         />
       )}
-      {syncConflict && (
+      {syncConflict && cloudSyncAllowed && (
         <SyncConflictModal
           deviceCount={syncConflict.deviceCounters.length}
           cloudCount={syncConflict.cloudCounters.length}

@@ -17,7 +17,7 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const harness = vi.hoisted(() => {
   const counter = { id: "counter-1", name: "Visible counter", value: 0, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47", localOnly: false };
@@ -94,6 +94,22 @@ describe("CountersPage ordinary synchronization", () => {
     harness.state.mode = "ack";
     harness.state.remoteData = null;
     vi.clearAllMocks();
+  });
+
+  it("keeps the session and defers cloud reads and writes while maintenance pauses sync", async () => {
+    localStorage.setItem("tally-counters", JSON.stringify([harness.counter]));
+    const onThemeChange = vi.fn();
+    const view = render(<CountersPage theme="light" onThemeChange={onThemeChange} cloudSyncAllowed={false} />);
+    await screen.findByRole("button", { name: "Sync paused" });
+    expect(screen.getByText("Visible counter")).toBeInTheDocument();
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(harness.supabase.from).not.toHaveBeenCalled();
+    expect(harness.supabase.rpc).not.toHaveBeenCalled();
+    view.rerender(<CountersPage theme="light" onThemeChange={onThemeChange} cloudSyncAllowed />);
+    await waitFor(() => expect(harness.supabase.rpc).toHaveBeenCalledWith("update_user_data_revision", expect.anything()));
   });
 
   it.each([

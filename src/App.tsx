@@ -19,6 +19,7 @@
 import { Suspense, useLayoutEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { AppProviders } from "./app/AppProviders";
+import { MaintenanceGate } from "./features/maintenance/MaintenanceGate";
 import { guardedRawWrite, guardedRawRead } from "./shared/persistence/guardedStorage";
 import { ModalA11yManager } from "./shared/components/ModalA11yManager";
 import { LandingPage } from "./pages/LandingPage";
@@ -65,16 +66,20 @@ export default function App() {
 
   const content = (
       <BrowserRouter basename={basePath}>
-        <Suspense fallback={<div className="route-loading" role="status">Loading Tally…</div>}>
-          <Routes>
-            <Route path="/" element={<RootPage theme={theme} />} />
-            <Route path="/embed" element={<EmbedRoute />} />
-            <Route path="/counters" element={<CountersPage {...themeProps} />} />
-            <Route path="/guide/*" element={<GuideRoute {...themeProps} />} />
-            <Route path="/developers/*" element={<DeveloperGuideRoute {...themeProps} />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </Suspense>
+        <MaintenanceGate>
+          {(cloudSyncAllowed) => (
+            <Suspense fallback={<div className="route-loading" role="status">Loading Tally…</div>}>
+              <Routes>
+                <Route path="/" element={<RootPage theme={theme} />} />
+                <Route path="/embed" element={<EmbedRoute />} />
+                <Route path="/counters" element={<CountersPage {...themeProps} cloudSyncAllowed={cloudSyncAllowed} />} />
+                <Route path="/guide/*" element={<GuideRoute {...themeProps} />} />
+                <Route path="/developers/*" element={<DeveloperGuideRoute {...themeProps} />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
+          )}
+        </MaintenanceGate>
       </BrowserRouter>
   );
   return embedOnly ? <><ModalA11yManager />{content}</> : <AppProviders><ModalA11yManager />{content}</AppProviders>;

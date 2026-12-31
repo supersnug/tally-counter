@@ -12,7 +12,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { AnyRecord } from '../features/counters/model';
 import { sanitize, normalizeSuperSettings } from '../features/counters/model';
 import { workspaceDigest } from '../features/settings/backupImport';
@@ -33,7 +33,7 @@ import { useCopySharing } from '../features/sharing/CopySharing';
 export const COUNTERS_PAGE_SYNC_RESPONSIBILITIES = ['auth-session', 'journal-replay', 'cloud-load', 'conflict-resolution', 'queued-upload'] as const;
 
 export function useCountersPageSyncAccountController({
-  enabled = true, supabase, localStorage, session, syncConflict,
+  enabled = true, cloudSyncAllowed = true, supabase, localStorage, session, syncConflict,
   setSession, setSessionEpoch, sessionEpoch, setSyncReady, setSyncStatus, setSyncConflict, setAuthNotice,
    setOrganizationNotice, workspace,
    setCounters, setTrash, setFolders, setPreferences, setSuperSettings,
@@ -41,6 +41,7 @@ export function useCountersPageSyncAccountController({
   syncRevision, syncWorkerRunning, authoritativeCopyRefresh,
 }: any) {
   const { counters, trash, folders, preferences, superSettings, scripts } = workspace;
+  const synchronizedAccount = useRef<string | null>(null);
   const validateRemoteUser = createRemoteUserValidator({
     client: supabase,
     session,
@@ -54,7 +55,7 @@ export function useCountersPageSyncAccountController({
   });
 
   const queueAndDeliverUpload = async (upload: AnyRecord, baseRevision = syncRevision.current) => {
-    if (!supabase || !session) return { state: 'stale' as const };
+    if (!cloudSyncAllowed || !supabase || !session) return { state: 'stale' as const };
     const generation = sessionGeneration.current;
     const operationId = crypto.randomUUID();
     const entry = stampJournalEntry({ operationId }, session.user.id, generation, baseRevision, workspaceDigest(upload), upload);
@@ -77,7 +78,7 @@ export function useCountersPageSyncAccountController({
   };
 
   const resolveSyncConflict = async (choice: string) => {
-    if (!syncConflict) return;
+    if (!cloudSyncAllowed || !syncConflict) return;
     const device = syncConflict.deviceWorkspace || buildEligibleWorkspace({ counters, trash, folders, preferences, superSettings, scripts });
     const cloud = syncConflict.cloudWorkspace || workspaceFromCloudRecord({ counters: syncConflict.cloudCounters, folders: syncConflict.cloudFolders || folders, preferences: syncConflict.cloudPreferences || preferences, tally_super: syncConflict.cloudSuper, scripts: syncConflict.cloudScripts, revision: syncConflict.observedRevision });
     const result = resolveConflict(device, cloud, choice as 'cloud' | 'device' | 'merge', syncConflict.observedRevision || syncRevision.current, syncRevision.current, singletonChoices);
@@ -128,6 +129,7 @@ export function useCountersPageSyncAccountController({
     setScripts(candidate.scripts);
     setSyncConflict(null);
     setSingletonChoices({});
+    synchronizedAccount.current = session.user.id;
     setSyncReady(true);
     setSyncStatus(statusLabel('Synchronized'));
   };
@@ -157,7 +159,7 @@ export function useCountersPageSyncAccountController({
   }, [enabled, session?.user?.id]);
 
   useEffect(() => {
-    if (!enabled || !session) return;
+    if (!enabled || !cloudSyncAllowed || !session) return;
     let cancelled = false;
     const replay = async () => {
       if (cancelled || syncWorkerRunning.current) return;
@@ -178,10 +180,11 @@ export function useCountersPageSyncAccountController({
     const replayTimer = window.setTimeout(() => void replay(), 0);
     window.addEventListener('online', replay);
     return () => { cancelled = true; syncWorkerRunning.current = false; window.clearTimeout(replayTimer); window.removeEventListener('online', replay); };
-  }, [enabled, session?.user?.id, sessionEpoch]);
+  }, [enabled, cloudSyncAllowed, session?.user?.id, sessionEpoch]);
 
   useEffect(() => {
-    if (!enabled || !supabase || !session) {
+    synchronizedAccount.current = null;
+    if (!enabled || !cloudSyncAllowed || !supabase || !session) {
       if (enabled) { setSyncReady(false); setSyncConflict(null); setSyncStatus(statusLabel('Local-only')); }
       return;
     }
@@ -193,7 +196,7 @@ export function useCountersPageSyncAccountController({
       if (error) { await validateRemoteUser(); setSyncStatus(statusLabel('Error', !navigator.onLine)); return; }
       if (!data) {
         const result = await queueAndDeliverUpload(buildEligibleUpload({ counters, trash, folders, preferences, superSettings, scripts }), 0);
-        if (result.state !== 'acknowledged') return;
+        if (cancelled || result.state !== 'acknowledged') return;
       } else {
         try {
           const cloud = validateCloudWorkspaceCandidate(data) as any;
@@ -223,18 +226,25 @@ export function useCountersPageSyncAccountController({
           else { const result = await queueAndDeliverUpload(buildEligibleUpload({ counters, trash, folders, preferences, superSettings, scripts })); if (result.state !== 'acknowledged') return; }
         } catch (reason) { setOrganizationNotice(reason instanceof Error ? reason.message : 'Cloud workspace is malformed.'); setSyncStatus(statusLabel('Error', !navigator.onLine)); return; }
       }
-      if (!cancelled) { setSyncReady(true); setSyncStatus(statusLabel('Synchronized')); }
+      if (!cancelled) {
+        synchronizedAccount.current = session.user.id;
+        setSyncReady(true);
+        setSyncStatus(statusLabel('Synchronized'));
+      }
     };
     void load();
     authoritativeCopyRefresh.current = () => load();
     return () => { cancelled = true; authoritativeCopyRefresh.current = null; };
-  }, [enabled, session?.user?.id]);
+  }, [enabled, cloudSyncAllowed, session?.user?.id]);
 
   useEffect(() => {
-    if (!enabled || !session) return;
-    const timer = setTimeout(() => void queueAndDeliverUpload(buildEligibleUpload({ counters, trash, folders, preferences, superSettings, scripts })).then((result: any) => setSyncStatus(statusLabel(result.state === 'acknowledged' ? 'Synchronized' : 'Saving'))), 700);
+    if (!enabled || !cloudSyncAllowed || !session) return;
+    const timer = setTimeout(() => {
+      if (synchronizedAccount.current !== session.user.id) return;
+      void queueAndDeliverUpload(buildEligibleUpload({ counters, trash, folders, preferences, superSettings, scripts })).then((result: any) => setSyncStatus(statusLabel(result.state === 'acknowledged' ? 'Synchronized' : 'Saving')));
+    }, 700);
     return () => clearTimeout(timer);
-  }, [enabled, counters, folders, trash, preferences, superSettings, scripts, session?.user?.id]);
+  }, [enabled, cloudSyncAllowed, counters, folders, trash, preferences, superSettings, scripts, session?.user?.id]);
 
   return { validateRemoteUser, queueAndDeliverUpload, resolveSyncConflict };
 }
