@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MaintenanceGate } from '../features/maintenance/MaintenanceGate';
 
@@ -84,6 +84,7 @@ describe('maintenance', () => {
     renderGate();
     expect(await screen.findByText(`Website with cloud sync ${sync}`)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(message);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   test('signing in as an authorized user bypasses both types of blocking only during an event', async () => {
@@ -100,12 +101,44 @@ describe('maintenance', () => {
     act(() => window.dispatchEvent(new Event('focus')));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent("We're fixing bugs in Tally"));
     expect(screen.getByText('Website with cloud sync on')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+
+    setStatus('update_warning', true);
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent("We're updating Tally"));
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
 
     setStatus(null, true);
     act(() => window.dispatchEvent(new Event('focus')));
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
     act(() => window.tallySignIn());
     expect(await screen.findByRole('dialog', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  test.each([
+    ['update_fullscreen', "We're updating Tally"],
+    ['bugfix_fullscreen', "We're fixing bugs in Tally"],
+  ])('authorized users can preview %s without losing the current screen', async (mode, title) => {
+    setStatus(null);
+    renderGate();
+    const website = await screen.findByText('Website with cloud sync on');
+
+    setStatus(mode, true);
+    act(() => auth.change('SIGNED_IN', { user: { id: 'authorized-user' } }));
+    const banner = await screen.findByRole('button', { name: `${title}. Some features might not work properly.` });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(banner);
+    expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('heading', { name: title }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Website with cloud sync on')).toBe(website);
+
+    fireEvent.click(banner);
+    setStatus(null, true);
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByText('Website with cloud sync on')).toBe(website);
   });
 
   test('loads the website when the migration is not yet available', async () => {

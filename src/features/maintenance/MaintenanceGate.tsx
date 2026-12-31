@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { supabase } from '../../lib/supabase';
 
 const ConsoleSignIn = lazy(() => import('../auth/ConsoleSignIn')
@@ -12,6 +12,64 @@ type MaintenanceMode = typeof MAINTENANCE_MODES[number];
 
 function MaintenanceMark() {
   return <span className="brand-mark" aria-hidden="true"><span /><span /><span /><span /></span>;
+}
+
+function MaintenanceScreen({ titlePrefix, preview = false }: { titlePrefix: string; preview?: boolean }) {
+  const Content = preview ? 'div' : 'main';
+  return (
+    <div className="landing-page">
+      <Content className="landing-main maintenance-screen">
+        <div className="brand"><MaintenanceMark /> TALLY</div>
+        <h1>{titlePrefix} <em>Tally</em></h1>
+      </Content>
+    </div>
+  );
+}
+
+function MaintenanceBanner({ titlePrefix, canPreview, cloudSyncAllowed }: {
+  titlePrefix: string;
+  canPreview: boolean;
+  cloudSyncAllowed: boolean;
+}) {
+  const preview = useRef<HTMLDialogElement>(null);
+  const notice = (
+    <span className="landing-main maintenance-banner-content">
+      <MaintenanceMark />
+      <span>
+        <strong>{titlePrefix} Tally.</strong>{' '}
+        {cloudSyncAllowed
+          ? 'Some features might not work properly.'
+          : 'Some features will not work properly, and cloud syncs are disabled.'}
+      </span>
+    </span>
+  );
+
+  return (
+    <>
+      <div className="maintenance-banner" role="status">
+        {canPreview ? (
+          <button
+            type="button"
+            className="maintenance-banner-button"
+            aria-haspopup="dialog"
+            onClick={() => preview.current.showModal()}
+          >
+            {notice}
+          </button>
+        ) : notice}
+      </div>
+      {canPreview && (
+        <dialog
+          ref={preview}
+          className="maintenance-preview"
+          aria-label={`${titlePrefix} Tally`}
+          onClick={() => preview.current.close()}
+        >
+          <MaintenanceScreen titlePrefix={titlePrefix} preview />
+        </dialog>
+      )}
+    </>
+  );
 }
 
 type MaintenanceStatus = {
@@ -89,34 +147,23 @@ export function MaintenanceGate({ children }: {
 
   const mode = status?.mode;
   const authorized = userId !== null && status?.userId === userId && status.authorized;
-  const fullscreen = !authorized && mode?.endsWith('_fullscreen');
+  const fullscreenMode = mode?.endsWith('_fullscreen') ?? false;
+  const fullscreen = fullscreenMode && !authorized;
   const cloudSyncAllowed = authorized || (!fullscreen && !mode?.endsWith('_sync_off'));
   const titlePrefix = mode?.startsWith('bugfix_') ? "We're fixing bugs in" : "We're updating";
 
   return (
     <>
       {supabase && !status ? <div className="route-loading" role="status">Loading Tally…</div>
-        : fullscreen ? (
-          <div className="landing-page">
-            <main className="landing-main maintenance-screen">
-              <div className="brand"><MaintenanceMark /> TALLY</div>
-              <h1>{titlePrefix} <em>Tally</em></h1>
-            </main>
-          </div>
-        )
+        : fullscreen ? <MaintenanceScreen titlePrefix={titlePrefix} />
         : <>
           {mode && (
-            <div className="maintenance-banner" role="status">
-              <div className="landing-main maintenance-banner-content">
-                <MaintenanceMark />
-                <p>
-                  <strong>{titlePrefix} Tally.</strong>{' '}
-                  {cloudSyncAllowed
-                    ? 'Some features might not work properly.'
-                    : 'Some features will not work properly, and cloud syncs are disabled.'}
-                </p>
-              </div>
-            </div>
+            <MaintenanceBanner
+              key={mode}
+              titlePrefix={titlePrefix}
+              canPreview={authorized && fullscreenMode}
+              cloudSyncAllowed={cloudSyncAllowed}
+            />
           )}
           {children(cloudSyncAllowed)}
         </>}
