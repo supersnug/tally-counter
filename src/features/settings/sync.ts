@@ -148,14 +148,27 @@ export function validateCloudWorkspaceCandidate(data: any) {
   const folders = validateFolders(data.folders);
   const folderIds = new Set(folders.map((folder) => String(folder.id)));
   for (const counter of counters) if (counter.folderId != null && counter.folderId !== "" && !folderIds.has(String(counter.folderId))) throw new Error("Cloud counter folder reference is invalid.");
-  for (const [name, records] of [["scripts", data.scripts || {}], ["customizations", data.tally_super?.counterCustomizations || {}]] as const) {
+  const scripts = data.scripts || {};
+  const customizations = data.tally_super?.counterCustomizations || {};
+  // Before revisioned sync, the client uploaded all linked settings even when it omitted their counters.
+  const legacy = data.revision === 0;
+  for (const [name, records] of [["scripts", scripts], ["customizations", customizations]] as const) {
     if (!records || typeof records !== "object" || Array.isArray(records)) throw new Error(`Cloud ${name} section is malformed.`);
     for (const [id, record] of Object.entries(records)) {
-      if (!ids.has(String(id)) || !record || typeof record !== "object" || Array.isArray(record)) throw new Error(`Cloud ${name} link is invalid.`);
+      if (legacy && !ids.has(id)) continue;
+      if (!ids.has(id) || !record || typeof record !== "object" || Array.isArray(record)) throw new Error(`Cloud ${name} link is invalid.`);
       if (name === "scripts" && (!(["tallyscript", "javascript"] as string[]).includes(String((record as any).language)) || typeof (record as any).source !== "string")) throw new Error("Cloud script record is malformed.");
     }
   }
-  return { ...data, folders, counters: counters.map((counter: any) => sanitize({ ...counter })) };
+  const candidate = { ...data, folders, counters: counters.map((counter: any) => sanitize({ ...counter })) };
+  if (legacy) {
+    candidate.scripts = Object.fromEntries(Object.entries(scripts).filter(([id]) => ids.has(id)));
+    candidate.tally_super = {
+      ...data.tally_super,
+      counterCustomizations: Object.fromEntries(Object.entries(customizations).filter(([id]) => ids.has(id))),
+    };
+  }
+  return candidate;
 }
 
 /** Compare the complete eligible projection, not just its counter array. */
