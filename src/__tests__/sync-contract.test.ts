@@ -17,7 +17,7 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, expect, it } from "vitest";
-import { acknowledgeJournal, appendJournal, buildEligibleUpload, commitConflictAtomically, deliverJournalEntry, eligibleWorkspace, eligibleWorkspaceDigest, eligibleWorkspacesDiffer, mergeEligible, persistConflictIntent, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, splitEligibleRows, stampJournalEntry, statusLabel, validateCloudWorkspaceCandidate } from "../features/settings/sync";
+import { acknowledgeJournal, appendJournal, buildEligibleUpload, commitConflictAtomically, deliverJournalEntry, eligibleWorkspace, eligibleWorkspaceDigest, eligibleWorkspacesDiffer, mergeEligible, persistConflictIntent, preserveLocalBrowserSections, readReplayJournal, resolveConflict, shouldPresentWorkspaceConflict, splitEligibleRows, stampJournalEntry, statusLabel, validateCloudWorkspaceCandidate, workspaceFromCloudRecord } from "../features/settings/sync";
 import { workspaceDigest } from "../features/settings/backupImport";
 
 const storage = () => {
@@ -49,10 +49,10 @@ describe("revision-aware eligible sync contract", () => {
     const uiCustomizations = {
       theme: "midnight",
       items: [
-        { type: "counter", counterId: "local" },
-        { type: "counter", counterId: "cloud" },
-        { type: "counter", counterId: "orphan" },
-        { type: "text", text: "Keep this" },
+         { id: "local-item", type: "counter", zone: "workspace", counterId: "local" },
+         { id: "cloud-item", type: "counter", zone: "workspace", counterId: "cloud" },
+         { id: "orphan-item", type: "counter", zone: "workspace", counterId: "orphan" },
+         { id: "text-item", type: "text", zone: "workspace", text: "Keep this" },
       ],
     };
     const workspace = eligibleWorkspace({
@@ -67,8 +67,8 @@ describe("revision-aware eligible sync contract", () => {
     expect(workspace.workspace).toEqual({
       theme: "midnight",
       items: [
-        { type: "counter", counterId: "cloud" },
-        { type: "text", text: "Keep this" },
+         { id: "cloud-item", type: "counter", zone: "workspace", counterId: "cloud" },
+         { id: "text-item", type: "text", zone: "workspace", text: "Keep this" },
       ],
     });
     expect(uiCustomizations.items).toHaveLength(4);
@@ -79,13 +79,13 @@ describe("revision-aware eligible sync contract", () => {
       trash: [],
       folders: [],
       preferences: { syncTrash: true, density: "compact" },
-      superSettings: { uiCustomizations: { items: [{ type: "counter", counterId: "local" }, { type: "text", text: "ok" }] }, counterCustomizations: { local: { private: true }, cloud: { accent: "blue" } } },
+        superSettings: { uiCustomizations: { items: [{ id: "local-item", type: "counter", zone: "workspace", counterId: "local" }, { id: "ok-item", type: "text", zone: "workspace", text: "ok" }] }, counterCustomizations: { local: { parts: { title: { private: true } } }, cloud: { parts: { title: { x: 12 } } } } },
       scripts: { local: { source: "private" }, cloud: { source: "published" } },
     });
     expect(payload.next_counters).toHaveLength(1);
     expect(payload.next_counters[0]).toMatchObject({ id: "cloud", localOnly: false });
     expect(payload.next_preferences).toEqual(expect.objectContaining({ density: "compact", syncTrash: true }));
-    expect(payload.next_tally_super).toEqual({ uiCustomizations: { items: [{ type: "text", text: "ok" }] }, counterCustomizations: { cloud: { accent: "blue" } } });
+    expect(payload.next_tally_super).toEqual({ uiCustomizations: { items: [{ id: "ok-item", type: "text", zone: "workspace", text: "ok" }] }, counterCustomizations: { cloud: { parts: { title: { x: 12 } } } } });
     expect(payload.next_scripts).toEqual({ cloud: { source: "published" } });
     expect(payload.next_folders).toEqual([]);
   });
@@ -94,7 +94,7 @@ describe("revision-aware eligible sync contract", () => {
     const device = eligibleWorkspace(input);
     const cloud = eligibleWorkspace({ ...input, folders: [{ id: "b", name: "B", parentId: null }] });
     expect(eligibleWorkspacesDiffer(device, cloud)).toBe(true);
-    expect(shouldPresentWorkspaceConflict(device, cloud)).toBe(true);
+       expect(shouldPresentWorkspaceConflict(device, cloud)).toBe(true);
   });
   it("detects preference-only and one-sided eligible divergence deterministically", () => {
     const base = eligibleWorkspace({ counters: [], trash: [], folders: [], preferences: { syncTrash: true }, superSettings: {}, scripts: {} });
@@ -105,6 +105,24 @@ describe("revision-aware eligible sync contract", () => {
     expect(eligibleWorkspaceDigest({ b: 1, a: 2 })).toBe(eligibleWorkspaceDigest({ a: 2, b: 1 }));
     expect(shouldPresentWorkspaceConflict(base, preference)).toBe(false);
     expect(shouldPresentWorkspaceConflict(base, oneSided)).toBe(false);
+  });
+  it("discovers every eligible non-counter singleton as a material conflict", () => {
+    const counter = { id: "same", name: "Same", value: 1, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47", localOnly: false };
+    const cases = [
+      ["folders", { folders: [{ id: "device", name: "Device", parentId: null }] }, { folders: [{ id: "cloud", name: "Cloud", parentId: null }] }],
+      ["preferences", { preferences: { density: "compact" } }, { preferences: { density: "spacious" } }],
+      ["scripts", { scripts: { same: { source: "add 1", language: "tallyscript" } } }, { scripts: { same: { source: "add 2", language: "tallyscript" } } }],
+      ["trash", { trash: [{ ...counter, id: "device-trash", deletedAt: 1, retainedUntil: 2 }] }, { trash: [{ ...counter, id: "cloud-trash", deletedAt: 1, retainedUntil: 2 }] }],
+      ["counter customization", { superSettings: { counterCustomizations: { same: { parts: { title: { x: 1 } } } } } }, { superSettings: { counterCustomizations: { same: { parts: { title: { x: 2 } } } } } }],
+      ["workspace customization", { superSettings: { uiCustomizations: { items: [{ id: "device-item", type: "text", zone: "workspace", text: "device" }] } } }, { superSettings: { uiCustomizations: { items: [{ id: "cloud-item", type: "text", zone: "workspace", text: "cloud" }] } } }],
+    ] as const;
+    for (const [, deviceChange, cloudChange] of cases) {
+      const base = { counters: [counter], trash: [], folders: [], preferences: { syncTrash: true }, superSettings: { uiCustomizations: { items: [] }, counterCustomizations: {} }, scripts: {} };
+      const device = eligibleWorkspace({ ...base, ...deviceChange, superSettings: { ...base.superSettings, ...((deviceChange as any).superSettings || {}) } } as any);
+      const cloud = eligibleWorkspace({ ...base, ...cloudChange, superSettings: { ...base.superSettings, ...((cloudChange as any).superSettings || {}) } } as any);
+      expect(shouldPresentWorkspaceConflict(device, cloud)).toBe(true);
+      expect(device.counters[0]).toMatchObject(counter);
+    }
   });
   it("splits retained rows and preserves Local linked browser sections", () => {
     const rows = splitEligibleRows([{ id: "active" }, { id: "retained", deletedAt: 1 }]);
@@ -117,6 +135,22 @@ describe("revision-aware eligible sync contract", () => {
     expect(result.scripts).toHaveProperty("local-trash");
     expect(result.customizations).toEqual({ cloud: { color: "blue" }, local: { accent: "red" }, "local-trash": { accent: "orange" } });
     expect(result.workspace.items).toContainEqual({ type: "counter", counterId: "local" });
+  });
+  it("keeps deleted cloud rows retained through bootstrap and every conflict choice", () => {
+    const active = { id: "active", name: "Active", value: 1 };
+    const retained = { id: "retained", name: "Retained", value: 2, deletedAt: 10, retainedUntil: 20 };
+    const cloud = workspaceFromCloudRecord({ counters: [active, retained], folders: [], preferences: {}, tally_super: {}, scripts: {} });
+    expect(cloud.counters.map((item: any) => item.id)).toEqual(["active"]);
+    expect(cloud.trash.map((item: any) => item.id)).toEqual(["retained"]);
+    const device = { counters: [{ ...active, value: 3 }], trash: [], folders: [], preferences: {}, workspace: {}, scripts: {}, counterCustomizations: {} };
+    const cloudWorkspace = { ...cloud, counters: [active, retained], workspace: {}, counterCustomizations: {} };
+    for (const choice of ["device", "cloud", "merge"] as const) {
+      const result = resolveConflict(device, cloudWorkspace, choice, 4, 4);
+      expect(result.state).toBe("ready");
+      const rows = splitEligibleRows(result.workspace.counters);
+      expect(rows.active.some((item: any) => item.id === "retained")).toBe(false);
+      if (choice !== "device") expect(rows.retained.some((item: any) => item.id === "retained")).toBe(true);
+    }
   });
   it("deduplicates journal retries by operation identity and labels offline state", () => {
     const target = storage();
@@ -207,6 +241,21 @@ describe("revision-aware eligible sync contract", () => {
   it("rejects malformed aggregate sections before cloud derivation", () => {
     expect(() => validateCloudWorkspaceCandidate({ counters: [], folders: [], preferences: {}, tally_super: [] })).toThrow(/customization section/);
     expect(() => validateCloudWorkspaceCandidate({ counters: [], folders: [], preferences: {}, tally_super: { uiCustomizations: [] } })).toThrow(/workspace customization/);
+  });
+  it("projects nested public customization fields and rejects malformed linked items before upload", () => {
+    const input = { counters: [{ id: "c", name: "C", value: 0, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47", localOnly: false }], trash: [], folders: [], preferences: { syncTrash: true }, scripts: {}, superSettings: { uiCustomizations: { items: [{ id: "item", type: "text", zone: "workspace", text: "ok", nested: { private: "drop" } }] }, counterCustomizations: { c: { private: "drop", parts: { title: { x: 12 } }, quickSettings: ["positiveStep"] } } } };
+    const payload = buildEligibleUpload(input as any);
+    expect(payload.next_tally_super.uiCustomizations.items[0]).not.toHaveProperty("nested");
+    expect(payload.next_tally_super.counterCustomizations.c).toEqual({ parts: { title: { x: 12 } }, quickSettings: ["plusStep"] });
+    expect(JSON.stringify(payload)).not.toContain("private");
+    expect(() => buildEligibleUpload({ ...input, superSettings: { ...input.superSettings, uiCustomizations: { items: [{ id: "bad", type: "unsupported", zone: "workspace" }] } } } as any)).toThrow(/Customization/);
+    expect(() => buildEligibleUpload({ ...input, superSettings: { ...input.superSettings, counterCustomizations: { c: { parts: { title: "bad" } } } } } as any)).toThrow(/Customization part/);
+    expect(() => buildEligibleUpload({ ...input, superSettings: { ...input.superSettings, counterCustomizations: { c: { parts: { title: { private: "bad" } } } } } } as any)).toThrow(/part property/);
+    expect(() => buildEligibleUpload({ ...input, superSettings: { ...input.superSettings, counterCustomizations: { c: { quickSettings: ["private"] } } } } as any)).toThrow(/quick setting/);
+    expect(() => buildEligibleUpload({ ...input, superSettings: { ...input.superSettings, counterCustomizations: { c: { parts: { unknown: {} } } } } } as any)).toThrow(/part identity/);
+    expect(() => buildEligibleUpload({ ...input, superSettings: { ...input.superSettings, counterCustomizations: { c: { parts: { title: { width: 100 } } } } } } as any)).toThrow(/dimensions/);
+    const aliases = buildEligibleUpload({ ...input, superSettings: { ...input.superSettings, counterCustomizations: { c: { quickSettings: ["positiveStep", "negativeStep", "minimum", "maximum", "plusStep"] } } } } as any);
+    expect(aliases.next_tally_super.counterCustomizations.c.quickSettings).toEqual(["plusStep", "minusStep", "min", "max"]);
   });
   it("rolls every workspace key back after a later section write or cloud failure", async () => {
     const target = storage();

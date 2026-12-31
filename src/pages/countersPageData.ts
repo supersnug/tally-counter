@@ -83,11 +83,11 @@ export function useCountersPageRecoveryController({ setStorageReady, setOrganiza
 
 export const COUNTERS_PAGE_BACKUP_RESPONSIBILITIES = ['validation', 'preview-plan', 'atomic-commit', 'stopped-script-import'] as const;
 
-export function useCountersPageBackupController({ localStorage, counters, trash, folders, preferences, superSettings, scripts, session, sessionGeneration, syncRevision, stopScript, waitForScripts, setSyncStatus, setCounters, setTrash, setFolders, setScripts, setSuperSettings, setPreferences }: any) {
+export function useCountersPageBackupController({ localStorage, workspace, session, sessionGeneration, syncRevision, stopScript, waitForScripts, setSyncStatus, setCounters, setTrash, setFolders, setScripts, setSuperSettings, setPreferences }: any) {
   const importBackup = async (data: AnyRecord, scopeOrOptions: string | AnyRecord, maybeOptions: AnyRecord = {}) => {
     const scope = typeof scopeOrOptions === 'string' ? data.scope : data.scope;
     const options = typeof scopeOrOptions === 'string' ? maybeOptions : scopeOrOptions || {};
-    const current = { counters, trash, folders, preferences, superSettings, scripts, revision: workspaceDigest({ counters, trash, folders, preferences, superSettings, scripts }) };
+    const current = { ...workspace, revision: workspaceDigest(workspace) };
     const imported = (data.candidate ? data : prepareImport(data, scope, current.revision)) as any;
     const plan = createImportPlan(current, imported, options);
     for (const id of plan.affectedInvocationIds) stopScript(id);

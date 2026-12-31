@@ -23,7 +23,7 @@ export function createInvocationRegistry() {
   const active = new Map<string, Invocation>();
   const stopping = new Map<string, Invocation>();
   const start = (counterId: string) => {
-    active.get(counterId)?.controller.abort();
+    if (active.has(counterId)) return null;
     let resolveDone!: () => void;
     const done = new Promise<void>((resolve) => { resolveDone = resolve; });
     const invocation = { id: crypto.randomUUID(), counterId, controller: new AbortController(), done, resolveDone };

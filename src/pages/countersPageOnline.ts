@@ -21,12 +21,12 @@ import { createRemoteUserValidator } from '../features/auth/remoteUserValidation
 import {
   acknowledgeJournal, appendJournal, buildEligibleUpload, buildEligibleWorkspace,
   deliverJournalEntry, readReplayJournal, resolveConflict, stampJournalEntry,
-  statusLabel, validateCloudWorkspaceCandidate, workspaceFromCloudRecord,
+    shouldPresentWorkspaceConflict, statusLabel, validateCloudWorkspaceCandidate, workspaceFromCloudRecord,
+    preserveLocalBrowserSections,
 } from '../features/settings/sync';
 import {
   buildLocalCopyBundle, commitLocalCopyAtomically, clearCopyAcceptanceJournal,
-  normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, writeCopyAcceptanceJournal,
-  shouldBlockCloudConflict,
+   normalizeCopyAcceptanceResponse, readCopyAcceptanceJournal, writeCopyAcceptanceJournal,
 } from '../features/sharing/copyAcceptance';
 import { hydrateBundleState } from '../features/counters/bundle';
 import { useCopySharing } from '../features/sharing/CopySharing';
@@ -35,11 +35,12 @@ export const COUNTERS_PAGE_SYNC_RESPONSIBILITIES = ['auth-session', 'journal-rep
 export function useCountersPageSyncAccountController({
   enabled = true, supabase, localStorage, session, syncConflict,
   setSession, setSessionEpoch, sessionEpoch, setSyncReady, setSyncStatus, setSyncConflict, setAuthNotice,
-  setOrganizationNotice, counters, trash, folders, preferences, superSettings,
-  scripts, setCounters, setTrash, setFolders, setPreferences, setSuperSettings,
+   setOrganizationNotice, workspace,
+   setCounters, setTrash, setFolders, setPreferences, setSuperSettings,
   setScripts, singletonChoices, setSingletonChoices, sessionGeneration,
   syncRevision, syncWorkerRunning, authoritativeCopyRefresh,
 }: any) {
+  const { counters, trash, folders, preferences, superSettings, scripts } = workspace;
   const validateRemoteUser = createRemoteUserValidator({
     client: supabase,
     session,
@@ -84,14 +85,43 @@ export function useCountersPageSyncAccountController({
       setSyncStatus(statusLabel('Conflict'));
       return;
     }
-    const candidate = result.workspace;
-    const delivered = await queueAndDeliverUpload(buildEligibleUpload(candidate), syncConflict.observedRevision || syncRevision.current);
+    const localCounters = counters.filter((item: AnyRecord) => item.localOnly);
+    const localTrash = trash.filter((item: AnyRecord) => item.localOnly);
+    const localIds = new Set([...localCounters, ...localTrash].map((item: AnyRecord) => String(item.id)));
+    const localScripts = Object.fromEntries(Object.entries(scripts).filter(([id]) => localIds.has(id))) as AnyRecord;
+    const localCustomizations = Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([id]) => localIds.has(id))) as AnyRecord;
+    const preserved = preserveLocalBrowserSections(
+      result.workspace,
+      localCounters,
+      localTrash,
+      localScripts,
+      superSettings.uiCustomizations || {},
+      localCustomizations,
+    );
+    const candidate = {
+      ...result.workspace,
+      counters: [...preserved.active, ...preserved.retained],
+      trash: preserved.retained,
+      scripts: preserved.scripts,
+      counterCustomizations: preserved.customizations,
+      workspace: preserved.workspace,
+    };
+    const candidateUpload = {
+      ...candidate,
+      counters: candidate.counters.filter((item: AnyRecord) => !item.deletedAt),
+      trash: candidate.counters.filter((item: AnyRecord) => Boolean(item.deletedAt)),
+      superSettings: {
+        uiCustomizations: candidate.workspace,
+        counterCustomizations: candidate.counterCustomizations,
+      },
+    };
+    const delivered = await queueAndDeliverUpload(buildEligibleUpload(candidateUpload), syncConflict.observedRevision || syncRevision.current);
     if (delivered.state !== 'acknowledged') {
       setSyncStatus(statusLabel(delivered.state === 'unknown' ? 'Saving' : 'Error', !navigator.onLine));
       return;
     }
-    setCounters(candidate.counters);
-    setTrash(trash);
+    setCounters(candidate.counters.filter((item: AnyRecord) => !item.deletedAt));
+    setTrash(candidate.counters.filter((item: AnyRecord) => Boolean(item.deletedAt)));
     setFolders(validateFolders(candidate.folders));
     setPreferences(candidate.preferences);
     setSuperSettings((current: AnyRecord) => ({ ...current, uiCustomizations: candidate.workspace, counterCustomizations: candidate.counterCustomizations }));
@@ -169,9 +199,27 @@ export function useCountersPageSyncAccountController({
           const cloud = validateCloudWorkspaceCandidate(data) as any;
           syncRevision.current = Number(cloud.revision) || 0;
           const device = buildEligibleWorkspace({ counters, trash, folders, preferences, superSettings, scripts });
-          const remote = buildEligibleWorkspace({ counters: cloud.counters.filter((item: AnyRecord) => !item.localOnly).map(sanitize), trash: [], folders: validateFolders(cloud.folders), preferences: cloud.preferences || preferences, superSettings: { ...normalizeSuperSettings(cloud.tally_super || {}), counterCustomizations: cloud.tally_super?.counterCustomizations || {} }, scripts: cloud.scripts || {} });
-          if (shouldBlockCloudConflict(device.counters.length, remote.counters.length, JSON.stringify(device.counters) !== JSON.stringify(remote.counters), false)) { setSyncConflict({ deviceWorkspace: device, cloudWorkspace: remote, deviceCounters: counters, cloudCounters: remote.counters, observedRevision: syncRevision.current }); setSyncStatus(statusLabel('Conflict')); return; }
-          if (remote.counters.length) { setCounters(remote.counters); setFolders(remote.folders); setPreferences(remote.preferences); setSuperSettings((current: AnyRecord) => ({ ...current, uiCustomizations: remote.workspace, counterCustomizations: remote.counterCustomizations })); setScripts(remote.scripts); }
+           const cloudRows = cloud.counters.filter((item: AnyRecord) => !item.localOnly).map(sanitize);
+           const cloudParts = { active: cloudRows.filter((item: AnyRecord) => !item.deletedAt), retained: cloudRows.filter((item: AnyRecord) => Boolean(item.deletedAt)) };
+           const remote = buildEligibleWorkspace({ counters: cloudParts.active, trash: cloudParts.retained, folders: validateFolders(cloud.folders), preferences: cloud.preferences || preferences, superSettings: { ...normalizeSuperSettings(cloud.tally_super || {}), counterCustomizations: cloud.tally_super?.counterCustomizations || {} }, scripts: cloud.scripts || {} });
+             if (shouldPresentWorkspaceConflict(device, remote)) { setSyncConflict({ deviceWorkspace: device, cloudWorkspace: remote, deviceCounters: counters, cloudCounters: remote.counters.filter((item: AnyRecord) => !item.deletedAt), cloudTrash: remote.counters.filter((item: AnyRecord) => Boolean(item.deletedAt)), observedRevision: syncRevision.current }); setSyncStatus(statusLabel('Conflict')); return; }
+            if (remote.counters.length) {
+              const localIds = new Set([...counters, ...trash].filter((item: AnyRecord) => item.localOnly).map((item: AnyRecord) => String(item.id)));
+              const localSections = preserveLocalBrowserSections(
+                remote,
+                counters.filter((item: AnyRecord) => item.localOnly),
+                trash.filter((item: AnyRecord) => item.localOnly),
+                Object.fromEntries(Object.entries(scripts).filter(([id]) => localIds.has(id))) as AnyRecord,
+                superSettings.uiCustomizations || {},
+                Object.fromEntries(Object.entries(superSettings.counterCustomizations || {}).filter(([id]) => localIds.has(id))) as AnyRecord,
+              );
+              setCounters(localSections.active);
+              setTrash(localSections.retained);
+              setFolders(remote.folders);
+              setPreferences(remote.preferences);
+              setSuperSettings((current: AnyRecord) => ({ ...current, uiCustomizations: localSections.workspace, counterCustomizations: localSections.customizations }));
+              setScripts(localSections.scripts);
+            }
           else { const result = await queueAndDeliverUpload(buildEligibleUpload({ counters, trash, folders, preferences, superSettings, scripts })); if (result.state !== 'acknowledged') return; }
         } catch (reason) { setOrganizationNotice(reason instanceof Error ? reason.message : 'Cloud workspace is malformed.'); setSyncStatus(statusLabel('Error', !navigator.onLine)); return; }
       }
@@ -195,7 +243,8 @@ export function useCountersPageSyncAccountController({
 
 export const COUNTERS_PAGE_COPY_RESPONSIBILITIES = ['accept', 'deny', 'local-delivery', 'recovery'] as const;
 
-export function useCountersPageCopyController({ copySharing, localStorage, session, counters, trash, scripts, superSettings, setCounters, setScripts, setSuperSettings, setSyncStatus, authoritativeCopyRefresh }: any) {
+export function useCountersPageCopyController({ copySharing, localStorage, session, workspace, setCounters, setScripts, setSuperSettings, setSyncStatus, authoritativeCopyRefresh }: any) {
+  const { counters, trash, scripts, superSettings } = workspace;
   const acceptCounterCopy = async (share: any, choices: any) => {
     if (typeof share.id !== 'string' || !/^[1-9][0-9]*$/.test(share.id)) throw new Error('The copy request identity is malformed.');
     const stored = readCopyAcceptanceJournal(localStorage, share.id); const selected = stored ? { localOnly: stored.localOnly, includeScript: stored.includeScript, includeCustomization: stored.includeCustomization } : choices; const operationId = stored?.operationId || crypto.randomUUID(); const journal = stored || { version: 1 as const, requestId: share.id, operationId, destinationId: '', ...selected, stage: 'claimed' as const }; writeCopyAcceptanceJournal(localStorage, journal);

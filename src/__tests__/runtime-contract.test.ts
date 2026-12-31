@@ -20,13 +20,14 @@ import { describe, expect, it } from "vitest";
 import { createInvocationRegistry } from "../features/scripting/runtime";
 
 describe("automation invocation runtime", () => {
-  it("allows one active invocation per counter and ignores stale callbacks", () => {
+  it("rejects a second invocation without aborting or replacing the first", () => {
     const registry = createInvocationRegistry();
     const first = registry.start("counter");
     const second = registry.start("counter");
-    expect(first.controller.signal.aborted).toBe(true);
-    expect(registry.isCurrent(first)).toBe(false);
-    expect(registry.isCurrent(second)).toBe(true);
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+    expect(first!.controller.signal.aborted).toBe(false);
+    expect(registry.isCurrent(first!)).toBe(true);
   });
   it("stops and removes invocation state", () => {
     const registry = createInvocationRegistry();

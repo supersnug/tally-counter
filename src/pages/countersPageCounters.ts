@@ -40,7 +40,8 @@ export function useCountersPageEditorController({ counters, trash, editingTrash,
 
 export const COUNTERS_PAGE_LIFECYCLE_RESPONSIBILITIES = ['trash', 'restore', 'permanent-delete', 'retained-counting'] as const;
 
-export function useCountersPageLifecycleController({ localStorage, counters, trash, scripts, superSettings, preferences, setCounters, setTrash, setScripts, setSuperSettings, setHistory, stopScript }: any) {
+export function useCountersPageLifecycleController({ localStorage, workspace, setCounters, setTrash, setScripts, setSuperSettings, setHistory, stopScript }: any) {
+  const { counters, trash, scripts, superSettings, preferences } = workspace;
   const [pendingPermanentDelete, setPendingPermanentDelete] = useState<AnyRecord | null>(null);
   const commitBundleState = (next: { active: AnyRecord[]; retained: AnyRecord[]; scripts: AnyRecord; customizations: AnyRecord }) => { persistBundleState(localStorage, next); setCounters(next.active); setTrash(next.retained); setScripts(next.scripts); setSuperSettings((current: AnyRecord) => ({ ...current, counterCustomizations: next.customizations })); };
   const removeCounter = (counter: AnyRecord) => {
@@ -74,8 +75,9 @@ export function useCountersPageScriptingController({ countersRef, trashRef, supe
   };
   const executeScript = (counter: AnyRecord, source: string, language: string, inTrash = false) => {
     const key = String(counter.id); const customization = superSettingsRef.current.counterCustomizations?.[key] || {};
-    setScriptErrors((current: AnyRecord) => ({ ...current, [key]: '' })); stopScript(key, false);
-    const invocation = executions.current.start(key); const controller = invocation.controller;
+    if (executions.current.active.has(key)) { setScriptErrors((current: AnyRecord) => ({ ...current, [key]: 'A script is already running for this counter.' })); return { background: false, rejected: true }; }
+    setScriptErrors((current: AnyRecord) => ({ ...current, [key]: '' }));
+    const invocation = executions.current.start(key); if (!invocation) return { background: false, rejected: true }; const controller = invocation.controller;
     setRunningScripts((current: Set<string>) => new Set(current).add(key));
     const onProposal = async (proposal: AnyRecord) => {
       if (!executions.current.isCurrent(invocation)) throw new Error('Stale script invocation.');

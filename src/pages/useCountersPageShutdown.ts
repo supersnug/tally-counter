@@ -20,14 +20,10 @@ import { useEffect, useRef, useState } from "react";
 import { appendEligibleSyncJournal, commitStorageAtomically, workspaceDigest } from "../features/settings/backupImport";
 import { acknowledgeJournal, buildEligibleUpload, deliverJournalEntry, stampJournalEntry } from "../features/settings/sync";
 import { type AnyRecord } from "../features/counters/model";
+import type { CountersPageWorkspace } from "./CountersPage";
 
 type ShutdownInput = {
-  counters: AnyRecord[];
-  trash: AnyRecord[];
-  folders: AnyRecord[];
-  preferences: AnyRecord;
-  superSettings: AnyRecord;
-  scripts: AnyRecord;
+  workspace: CountersPageWorkspace;
   session: AnyRecord | null;
   shutdownStorage: Storage;
   shutdownTimeoutMs: number;
@@ -51,26 +47,26 @@ export function useCountersPageShutdown(input: ShutdownInput) {
   const prepare = () => {
     if (preparedRef.current) return preparedRef.current;
     const stoppedScripts = Object.fromEntries(
-      Object.entries(input.scripts).map(([id, script]) => [id, { ...script, enabled: false }]),
+      Object.entries(input.workspace.scripts).map(([id, script]) => [id, { ...script, enabled: false }]),
     );
     for (const key of input.scriptExecutions.current.active.keys()) input.scriptExecutions.current.stop(key);
     const sharedStops = [...callbacksRef.current].map((callback) => Promise.resolve(callback()));
     input.setRunningScripts(new Set());
     input.setScripts(stoppedScripts);
     const workspace = {
-      counters: input.counters,
-      trash: input.trash,
-      folders: input.folders,
-      preferences: input.preferences,
-      superSettings: input.superSettings,
+      counters: input.workspace.counters,
+      trash: input.workspace.trash,
+      folders: input.workspace.folders,
+      preferences: input.workspace.preferences,
+      superSettings: input.workspace.superSettings,
       scripts: stoppedScripts,
     } as Parameters<typeof workspaceDigest>[0];
     let localOk = true;
     try {
       const durable = commitStorageAtomically(input.shutdownStorage, {
-        "tally-counters": JSON.stringify(input.counters), "tally-folders": JSON.stringify(input.folders),
-        "tally-trash": JSON.stringify(input.trash), "tally-scripts": JSON.stringify(stoppedScripts),
-        "tally-super": JSON.stringify(input.superSettings), "tally-preferences": JSON.stringify(input.preferences),
+        "tally-counters": JSON.stringify(input.workspace.counters), "tally-folders": JSON.stringify(input.workspace.folders),
+        "tally-trash": JSON.stringify(input.workspace.trash), "tally-scripts": JSON.stringify(stoppedScripts),
+        "tally-super": JSON.stringify(input.workspace.superSettings), "tally-preferences": JSON.stringify(input.workspace.preferences),
       });
       if (!durable.ok) throw new Error("Stopped scripts could not be saved locally.");
     } catch {

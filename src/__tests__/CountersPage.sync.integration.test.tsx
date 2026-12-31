@@ -22,7 +22,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 const harness = vi.hoisted(() => {
   const counter = { id: "counter-1", name: "Visible counter", value: 0, start: 0, plusStep: 1, minusStep: 1, goals: [], goalDirection: "more", min: null, max: null, color: "#ef6a47", localOnly: false };
   const rpcCalls: any[] = [];
-  const state = { mode: "ack" as "ack" | "error" | "conflict" | "unknown" };
+  const state = { mode: "ack" as "ack" | "error" | "conflict" | "unknown", remoteData: null as any };
   const supabase = {
     auth: {
       getSession: vi.fn(async () => ({ data: { session: { user: { id: "account-1" } } } })),
@@ -35,7 +35,7 @@ const harness = vi.hoisted(() => {
     },
     from: vi.fn(() => ({
       select: vi.fn(() => ({
-        eq: vi.fn(() => ({ maybeSingle: vi.fn(async () => ({ data: null, error: null })) })),
+        eq: vi.fn(() => ({ maybeSingle: vi.fn(async () => ({ data: state.remoteData, error: null })) })),
       })),
     })),
     rpc: vi.fn(async (name: string, args: any) => {
@@ -61,14 +61,24 @@ vi.mock("../features/groups/useSharedGroups", () => ({ useSharedGroups: () => ({
 
 import { CountersPage } from "../pages/CountersPage";
 
-const renderPreloaded = async () => {
-  localStorage.setItem("tally-counter-bundle", JSON.stringify({ version: 1, state: { active: [harness.counter], retained: [], scripts: {}, customizations: {} } }));
+const renderPreloaded = async (active = [harness.counter], waitForUpload = true) => {
+  localStorage.setItem("tally-counter-bundle", JSON.stringify({ version: 1, state: { active, retained: [], scripts: {}, customizations: {} } }));
   const view = render(<CountersPage theme="light" onThemeChange={vi.fn()} />);
-  await waitFor(() => expect(screen.getByText("Visible counter")).toBeInTheDocument());
-  await waitFor(() => expect(harness.rpcCalls.length).toBeGreaterThan(0));
+  if (active.length) await waitFor(() => expect(screen.getByText("Visible counter")).toBeInTheDocument());
+  if (waitForUpload) await waitFor(() => expect(harness.rpcCalls.length).toBeGreaterThan(0));
   harness.rpcCalls.length = 0;
   return view;
 };
+
+const cloudRecord = (change: Record<string, unknown> = {}, counters = [harness.counter]) => ({
+  revision: 5,
+  counters,
+  folders: [],
+  preferences: {},
+  tally_super: {},
+  scripts: {},
+  ...change,
+});
 
 const mutate = async () => {
   fireEvent.click(document.querySelector("[data-counter-part=\"add\"]")!);
@@ -82,7 +92,149 @@ describe("CountersPage ordinary synchronization", () => {
     localStorage.clear();
     harness.rpcCalls.length = 0;
     harness.state.mode = "ack";
+    harness.state.remoteData = null;
     vi.clearAllMocks();
+  });
+
+  it.each([
+    ["folders", { folders: [{ id: "cloud-folder", name: "Cloud", parentId: null }] }],
+    ["preferences", { preferences: { density: "compact" } }],
+    ["scripts", { scripts: { "counter-1": { source: "add 1", language: "tallyscript" } } }],
+    ["retained Trash", { counters: [harness.counter, { ...harness.counter, id: "cloud-trash", name: "Cloud trash", deletedAt: 10, retainedUntil: 20 }] }],
+    ["counter customization", { tally_super: { counterCustomizations: { "counter-1": { color: "#112233" } } } }],
+    ["workspace customization", { tally_super: { uiCustomizations: { items: [{ id: "cloud-item", type: "text", zone: "workspace", text: "Cloud" }] } } }],
+  ] as const)("controller reports Conflict without replacing local state for %s divergence", async (_name, change) => {
+    harness.state.remoteData = cloudRecord(change);
+    await renderPreloaded([harness.counter], false);
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    expect(screen.getByText(/Nothing will be overwritten until you choose/)).toBeInTheDocument();
+    expect(screen.getByText("Visible counter")).toBeInTheDocument();
+    expect(screen.queryByText("Cloud trash")).not.toBeInTheDocument();
+  });
+
+  it("partitions retained cloud rows during bootstrap without installing them as active", async () => {
+    const retained = { ...harness.counter, id: "cloud-trash", name: "Cloud trash", deletedAt: 10, retainedUntil: 20 };
+    harness.state.remoteData = cloudRecord({ counters: [harness.counter, retained] });
+    await renderPreloaded([], false);
+    await waitFor(() => expect(screen.getByText("Trash (1)")).toBeInTheDocument());
+    expect(screen.getByText("Visible counter")).toBeInTheDocument();
+    expect(screen.queryByText("Cloud trash")).not.toBeInTheDocument();
+  });
+
+  it("preserves the complete local bundle when an eligible cloud workspace loads", async () => {
+    const local = { ...harness.counter, id: "local-only", name: "Local counter", localOnly: true };
+    const localTrash = { ...local, id: "local-trash", name: "Local trash", deletedAt: Date.now(), retainedUntil: Date.now() + 86400000 };
+    const localScript = { source: "add 1", language: "tallyscript", enabled: false };
+    const localCustomization = { parts: { title: { x: 12 } } };
+    const localWorkspace = { items: [{ id: "local-item", type: "counter", zone: "workspace", counterId: local.id }] };
+    localStorage.setItem("tally-counter-bundle", JSON.stringify({ version: 1, state: {
+      active: [local], retained: [localTrash], scripts: { [local.id]: localScript, [localTrash.id]: localScript },
+      customizations: { [local.id]: localCustomization, [localTrash.id]: localCustomization }, workspace: { uiCustomizations: localWorkspace },
+    } }));
+    localStorage.setItem("tally-trash", JSON.stringify([localTrash]));
+    localStorage.setItem("tally-scripts", JSON.stringify({ [local.id]: localScript, [localTrash.id]: localScript }));
+    localStorage.setItem("tally-counter-customizations", JSON.stringify({ [local.id]: localCustomization, [localTrash.id]: localCustomization }));
+    localStorage.setItem("tally-super", JSON.stringify({ uiCustomizations: localWorkspace, counterCustomizations: { [local.id]: localCustomization, [localTrash.id]: localCustomization } }));
+    harness.state.remoteData = cloudRecord({ counters: [harness.counter] });
+
+    render(<CountersPage theme="light" onThemeChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Visible counter")).toBeInTheDocument());
+    expect(screen.getAllByText("Local counter").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /Trash/ }));
+    await waitFor(() => expect(screen.getByText("Local trash")).toBeInTheDocument());
+    await waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem("tally-counter-bundle") || "{}").state;
+      expect(saved.active.map((item: any) => item.id)).toEqual(expect.arrayContaining(["local-only", "counter-1"]));
+      expect(saved.retained.map((item: any) => item.id)).toContain("local-trash");
+      expect(JSON.parse(localStorage.getItem("tally-scripts") || "{}")).toHaveProperty("local-only");
+      expect(JSON.parse(localStorage.getItem("tally-super") || "{}").counterCustomizations).toHaveProperty("local-only");
+      expect(JSON.parse(localStorage.getItem("tally-super") || "{}").uiCustomizations.items).toContainEqual(expect.objectContaining({ counterId: "local-only" }));
+    });
+  });
+
+  it.each(["device", "cloud", "merge"] as const)("partitions retained rows through %s conflict resolution", async (choice) => {
+    const retained = { ...harness.counter, id: "cloud-trash", name: "Cloud trash", deletedAt: 10, retainedUntil: 20 };
+    const cloudActive = { ...harness.counter, value: 2 };
+    harness.state.remoteData = cloudRecord({ counters: [cloudActive, retained] });
+    await renderPreloaded([harness.counter], false);
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    if (choice === "merge") {
+      fireEvent.change(screen.getByLabelText("Conflict preferences"), { target: { value: "device" } });
+      fireEvent.change(screen.getByLabelText("Conflict workspace customization"), { target: { value: "device" } });
+      fireEvent.change(screen.getByLabelText("Folder collisions"), { target: { value: "device" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(choice === "device" ? "Keep device version" : choice === "cloud" ? "Use cloud version" : "Merge both") }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    if (choice === "device") {
+      expect(screen.getByText("Trash")).toBeInTheDocument();
+      expect(screen.queryByText("Trash (1)")).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText("Trash (1)")).toBeInTheDocument();
+    }
+    expect(screen.queryByText("Cloud trash")).not.toBeInTheDocument();
+  });
+
+  it.each(["device", "cloud", "merge"] as const)("uploads the selected eligible customization projection for %s conflict resolution", async (choice) => {
+    const deviceCustomization = { parts: { title: { x: 10 } } };
+    const cloudCustomization = { parts: { title: { x: 20 } } };
+    const deviceWorkspace = { items: [{ id: "device-item", type: "text", zone: "workspace", text: "Device" }] };
+    const cloudWorkspace = { items: [{ id: "cloud-item", type: "text", zone: "workspace", text: "Cloud" }] };
+    localStorage.setItem("tally-counter-bundle", JSON.stringify({ version: 1, state: { active: [harness.counter], retained: [], scripts: {}, customizations: { "counter-1": deviceCustomization } } }));
+    localStorage.setItem("tally-super", JSON.stringify({ uiCustomizations: deviceWorkspace, counterCustomizations: { "counter-1": deviceCustomization } }));
+    harness.state.remoteData = cloudRecord({
+      tally_super: { uiCustomizations: cloudWorkspace, counterCustomizations: { "counter-1": cloudCustomization } },
+      counters: [{ ...harness.counter, value: choice === "cloud" ? 2 : 1 }],
+    });
+    render(<CountersPage theme="light" onThemeChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    if (choice === "merge") {
+      fireEvent.change(screen.getByLabelText("Conflict preferences"), { target: { value: "device" } });
+      fireEvent.change(screen.getByLabelText("Conflict workspace customization"), { target: { value: "device" } });
+      fireEvent.change(screen.getByLabelText("Folder collisions"), { target: { value: "device" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(choice === "device" ? "Keep device version" : choice === "cloud" ? "Use cloud version" : "Merge both") }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const upload = harness.rpcCalls.at(-1)!.args;
+    expect(upload.next_tally_super.uiCustomizations).toEqual(choice === "cloud" ? cloudWorkspace : deviceWorkspace);
+    expect(upload.next_tally_super.counterCustomizations).toEqual(expect.objectContaining({ "counter-1": choice === "cloud" ? cloudCustomization : deviceCustomization }));
+    if (choice === "merge") expect(Object.keys(upload.next_tally_super.counterCustomizations)).toHaveLength(2);
+    expect(screen.getByText("Up to date")).toBeInTheDocument();
+  });
+
+  it.each(["device", "cloud", "merge"] as const)("preserves the Local Counter bundle while resolving a %s conflict", async (choice) => {
+    const local = { ...harness.counter, id: "local-only", name: "Local counter", localOnly: true };
+    const localScript = { source: "add 1", language: "tallyscript", enabled: false };
+    const localCustomization = { parts: { title: { x: 12 } } };
+    const localWorkspace = { items: [{ id: "local-item", type: "counter", zone: "workspace", counterId: local.id }] };
+    localStorage.setItem("tally-counter-bundle", JSON.stringify({ version: 1, state: { active: [harness.counter, local], retained: [], scripts: { [local.id]: localScript }, customizations: { [local.id]: localCustomization }, workspace: { uiCustomizations: localWorkspace } } }));
+    localStorage.setItem("tally-scripts", JSON.stringify({ [local.id]: localScript }));
+    localStorage.setItem("tally-super", JSON.stringify({ uiCustomizations: localWorkspace, counterCustomizations: { [local.id]: localCustomization } }));
+    harness.state.remoteData = cloudRecord({ counters: [{ ...harness.counter, value: 2 }] });
+    render(<CountersPage theme="light" onThemeChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    if (choice === "merge") {
+      fireEvent.change(screen.getByLabelText("Conflict preferences"), { target: { value: "device" } });
+      fireEvent.change(screen.getByLabelText("Conflict workspace customization"), { target: { value: "device" } });
+      fireEvent.change(screen.getByLabelText("Folder collisions"), { target: { value: "device" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(choice === "device" ? "Keep device version" : choice === "cloud" ? "Use cloud version" : "Merge both") }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getAllByText("Local counter").length).toBeGreaterThan(0);
+    const upload = harness.rpcCalls.at(-1)!.args;
+    expect(upload.next_counters).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: local.id })]));
+    expect(upload.next_scripts).not.toHaveProperty(local.id);
+    expect(upload.next_tally_super.counterCustomizations).not.toHaveProperty(local.id);
+    expect(upload.next_tally_super.uiCustomizations.items).not.toEqual(expect.arrayContaining([expect.objectContaining({ counterId: local.id })]));
+  });
+
+  it("does not report Synchronized when conflict delivery fails", async () => {
+    harness.state.remoteData = cloudRecord({ tally_super: { counterCustomizations: { "counter-1": { parts: { title: { x: 20 } } } } }, counters: [{ ...harness.counter, value: 2 }] });
+    await renderPreloaded([harness.counter], false);
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    harness.state.mode = "error";
+    fireEvent.click(screen.getByRole("button", { name: /Keep device version/ }));
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/Error|Saving/)).toBeInTheDocument());
   });
 
   it("journals before dispatches and removes only after matching acknowledgement", async () => {

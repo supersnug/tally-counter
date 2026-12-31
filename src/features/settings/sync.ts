@@ -17,14 +17,70 @@
  * along with Tally. If not, see <https://www.gnu.org/licenses/>.
  */
 import { eligibleCloudBundles } from "../counters/bundle";
-import { sanitize } from "../counters/model";
+import { COUNTER_SUPER_PARTS, sanitize } from "../counters/model";
 import { validateFolders, type Folder } from "../counters/organization";
 import { DEFAULT_PREFERENCES, normalizePreferences } from "./preferences";
 import { mutateJsonJournal } from "../../shared/persistence/journal";
 import type { PersistedCounter, PersistedPreferences, PersistedRecord, PersistedScript, PersistedScripts, PersistedSuperSettings } from "./persistedTypes";
+import { validateSuperItem } from "../tally-super/validator";
 
 type WorkspaceItem = PersistedRecord & { counterId?: string; folderId?: string };
 type WorkspaceData = PersistedRecord & { items?: WorkspaceItem[] };
+
+const WORKSPACE_ITEM_KEYS = new Set(["id", "type", "zone", "counterId", "folderId", "text", "label", "value", "statistic", "hidden", "x", "y", "rotation", "scaleX", "scaleY", "width", "height"]);
+const CUSTOMIZATION_KEYS = new Set(["parts", "quickSettings"]);
+const COUNTER_PART_KEYS = new Set(COUNTER_SUPER_PARTS.map(([key]) => key));
+const QUICK_SETTING_ALIASES: Record<string, string> = { plusStep: "plusStep", minusStep: "minusStep", min: "min", max: "max", positiveStep: "plusStep", negativeStep: "minusStep", minimum: "min", maximum: "max", color: "color", goalDirection: "goalDirection" };
+const PART_VALUE_KEYS = new Set(["hidden", "x", "y", "rotation", "scaleX", "scaleY", "width", "height"]);
+
+function projectPart(partKey: string, value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Customization part is malformed.");
+  const definition = COUNTER_SUPER_PARTS.find(([key]) => key === partKey);
+  const projected: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (!PART_VALUE_KEYS.has(key)) throw new Error("Customization part property is unsupported.");
+    if (key === "hidden" && typeof item !== "boolean") throw new Error("Customization hidden value is malformed.");
+    if (key === "hidden" && item === true && !definition?.[2]) throw new Error("Required customization part cannot be hidden.");
+    if (["x", "y", "rotation", "scaleX", "scaleY", "width", "height"].includes(key) && typeof item !== "number") throw new Error("Customization transform is malformed.");
+    if (typeof item === "number" && !Number.isFinite(item)) throw new Error("Customization transform is malformed.");
+    if ((key === "x" || key === "y") && (item < -120 || item > 120)) throw new Error("Customization position is out of bounds.");
+    if (key === "rotation" && (item < -180 || item > 180)) throw new Error("Customization rotation is out of bounds.");
+    if ((key === "scaleX" || key === "scaleY") && (item < 0.25 || item > 4)) throw new Error("Customization scale is out of bounds.");
+    if ((key === "scaleX" || key === "scaleY") && definition?.[3]) throw new Error("Fixed customization part cannot scale.");
+    if ((key === "width" || key === "height") && partKey !== "add" && partKey !== "subtract") throw new Error("Only add and subtract customization parts accept dimensions.");
+    if ((key === "width" && (item < 70 || item > 280)) || (key === "height" && (item < 40 || item > 140))) throw new Error("Customization dimension is out of bounds.");
+    projected[key] = item;
+  }
+  return projected;
+}
+
+function projectItem(raw: unknown, strict = false) {
+  const result = validateSuperItem(raw);
+  if (!result.ok) {
+    if (strict) throw new Error(`Customization is malformed: ${"reason" in result ? result.reason : "schema"}.`);
+    return null;
+  }
+  return Object.fromEntries(Object.entries(result.value).filter(([key]) => WORKSPACE_ITEM_KEYS.has(key)));
+}
+
+function projectCustomization(raw: unknown) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Customization is malformed.");
+  const value = raw as Record<string, unknown>;
+  const projected: Record<string, unknown> = {};
+  if (Object.prototype.hasOwnProperty.call(value, "parts")) {
+    if (!value.parts || typeof value.parts !== "object" || Array.isArray(value.parts)) throw new Error("Customization parts are malformed.");
+    projected.parts = Object.fromEntries(Object.entries(value.parts).map(([key, part]) => {
+      if (!COUNTER_PART_KEYS.has(key)) throw new Error("Customization part identity is unsupported.");
+      return [key, projectPart(key, part)];
+    }));
+  }
+  if (Object.prototype.hasOwnProperty.call(value, "quickSettings")) {
+    if (!Array.isArray(value.quickSettings)) throw new Error("Customization quick settings are malformed.");
+    if (value.quickSettings.some((key) => typeof key !== "string" || !QUICK_SETTING_ALIASES[key])) throw new Error("Customization quick setting is unsupported.");
+    projected.quickSettings = [...new Set(value.quickSettings.map((key) => QUICK_SETTING_ALIASES[key as string]))];
+  }
+  return projected;
+}
 
 export const SYNC_STATES = ["Local-only", "Loading", "Saving", "Synchronized", "Conflict", "Error"] as const;
 export type SyncState = (typeof SYNC_STATES)[number];
@@ -40,8 +96,9 @@ export function eligibleWorkspace(input: { counters: PersistedCounter[]; trash: 
     ? {
         ...(typeof sourceWorkspace.theme === "string" ? { theme: sourceWorkspace.theme } : {}),
         ...(Array.isArray(sourceWorkspace.items)
-          ? { items: sourceWorkspace.items.filter((item) => item && typeof item === "object" && (!item.counterId || eligibleCounterIds.has(String(item.counterId)))).map((item) => {
-              const projected = { ...item };
+           ? { items: sourceWorkspace.items.filter((item) => item && typeof item === "object" && (!item.counterId || eligibleCounterIds.has(String(item.counterId)))).map((item) => {
+               const projectedItem = projectItem(item, true);
+               const projected = Object.fromEntries(Object.entries(projectedItem));
               if (projected.id != null) projected.id = String(projected.id);
               if (projected.counterId != null) projected.counterId = String(projected.counterId);
               if (projected.folderId != null) projected.folderId = String(projected.folderId);
@@ -60,7 +117,7 @@ export function eligibleWorkspace(input: { counters: PersistedCounter[]; trash: 
     }]));
   const counterCustomizations = Object.fromEntries(Object.entries(input.superSettings?.counterCustomizations || {})
     .filter(([id]) => eligibleCounterIds.has(id))
-    .map(([id, value]) => [id, value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {}]));
+    .map(([id, value]) => [id, projectCustomization(value)]));
   return {
     version: 1,
     counters: eligibleCloudBundles(input.counters, input.trash, preferences.syncTrash),
