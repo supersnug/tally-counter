@@ -6079,7 +6079,7 @@ footer a:hover {
 .maintenance-screen .landing-hero-content h1 {
   font-size: clamp(38px, 8.5vw, 108px);
   line-height: 0.98;
-  text-wrap: balance;
+  text-align: left;
 }
 .maintenance-screen .landing-hero-content > p {
   margin: 0;

@@ -61,8 +61,8 @@ describe('maintenance', () => {
   });
 
   test.each([
-    ['update_fullscreen', "We're updating Tally"],
-    ['bugfix_fullscreen', "We're fixing bugs in Tally"],
+    ['update_fullscreen', "We're updating Tally."],
+    ['bugfix_fullscreen', "We're fixing bugs in Tally."],
   ])('%s replaces the website for visitors', async (mode, title) => {
     setStatus(mode);
     renderGate();
@@ -90,7 +90,7 @@ describe('maintenance', () => {
   test('signing in as an authorized user bypasses both types of blocking only during an event', async () => {
     setStatus('update_fullscreen');
     renderGate();
-    await screen.findByRole('heading', { name: "We're updating Tally" });
+    await screen.findByRole('heading', { name: "We're updating Tally." });
 
     setStatus('update_fullscreen', true);
     act(() => auth.change('SIGNED_IN', { user: { id: 'authorized-user' } }));
@@ -128,8 +128,8 @@ describe('maintenance', () => {
     const banner = await screen.findByRole('button', { name: `${title}. Some features might not work properly.` });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(banner);
-    expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('heading', { name: title }));
+    expect(screen.getByRole('dialog', { name: `${title}.` })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('heading', { name: `${title}.` }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Website with cloud sync on')).toBe(website);
 

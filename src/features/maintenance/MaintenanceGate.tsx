@@ -24,7 +24,7 @@ function MaintenanceScreen({ titlePrefix, preview = false }: { titlePrefix: stri
           <div className="brand landing-brand"><MaintenanceMark /> TALLY</div>
           <div className="landing-hero-content">
             <div className="eyebrow"><Wrench aria-hidden="true" /> Maintenance in progress</div>
-            <h1>{titlePrefix}{' '}<br /><em>Tally</em></h1>
+            <h1>{titlePrefix}{' '}<br /><em>Tally.</em></h1>
             <p>Tally is temporarily unavailable. Please check back soon.</p>
           </div>
         </div>
@@ -69,7 +69,7 @@ function MaintenanceBanner({ titlePrefix, canPreview, cloudSyncAllowed }: {
         <dialog
           ref={preview}
           className="maintenance-preview"
-          aria-label={`${titlePrefix} Tally`}
+          aria-label={`${titlePrefix} Tally.`}
           onClick={() => preview.current.close()}
         >
           <MaintenanceScreen titlePrefix={titlePrefix} preview />
