@@ -235,7 +235,7 @@ describe("revision-aware eligible sync contract", () => {
    expect(target.getItem("aggregate")).toBe("new");
   });
   it("rejects malformed cloud links before projection", () => {
-    expect(() => validateCloudWorkspaceCandidate({ counters: [{ id: "c", name: "C", value: 0, start: 0, goals: [] }], folders: [], preferences: {}, scripts: { c: { language: "tallyscript", source: "" } }, tally_super: { counterCustomizations: { missing: {} } } })).toThrow(/link/);
+    expect(() => validateCloudWorkspaceCandidate({ revision: 1, counters: [{ id: "c", name: "C", value: 0, start: 0, goals: [] }], folders: [], preferences: {}, scripts: { c: { language: "tallyscript", source: "" } }, tally_super: { counterCustomizations: { missing: {} } } })).toThrow(/link/);
     expect(validateCloudWorkspaceCandidate({ counters: [{ id: "c", name: "C", value: 0, start: 0, goals: [] }], folders: [], preferences: {}, scripts: { c: { language: "tallyscript", source: "" } }, tally_super: { counterCustomizations: {} } }).counters).toHaveLength(1);
   });
   it("rejects malformed aggregate sections before cloud derivation", () => {

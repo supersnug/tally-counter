@@ -137,6 +137,24 @@ describe("CountersPage ordinary synchronization", () => {
     expect(screen.queryByText("Cloud trash")).not.toBeInTheDocument();
   });
 
+  it("loads a pre-revision cloud workspace with stale counter links and syncs its linked data", async () => {
+    const script = { source: "add 1", language: "tallyscript" };
+    const customization = { parts: { title: { x: 12 } } };
+    harness.state.remoteData = cloudRecord({
+      revision: 0,
+      scripts: { "counter-1": script, "missing-counter": script },
+      tally_super: { counterCustomizations: { "counter-1": customization, "missing-counter": customization } },
+    });
+
+    await renderPreloaded([], false);
+    expect(await screen.findByRole("button", { name: "Up to date" })).toBeInTheDocument();
+    expect(screen.getByText("Visible counter")).toBeInTheDocument();
+
+    const { args } = await mutate();
+    expect(args.next_scripts).toEqual({ "counter-1": script });
+    expect(args.next_tally_super.counterCustomizations).toEqual({ "counter-1": customization });
+  });
+
   it("preserves the complete local bundle when an eligible cloud workspace loads", async () => {
     const local = { ...harness.counter, id: "local-only", name: "Local counter", localOnly: true };
     const localTrash = { ...local, id: "local-trash", name: "Local trash", deletedAt: Date.now(), retainedUntil: Date.now() + 86400000 };
