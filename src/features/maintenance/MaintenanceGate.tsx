@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Wrench } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
 const ConsoleSignIn = lazy(() => import('../auth/ConsoleSignIn')
@@ -18,9 +19,15 @@ function MaintenanceScreen({ titlePrefix, preview = false }: { titlePrefix: stri
   const Content = preview ? 'div' : 'main';
   return (
     <div className="landing-page">
-      <Content className="landing-main maintenance-screen">
-        <div className="brand"><MaintenanceMark /> TALLY</div>
-        <h1>{titlePrefix} <em>Tally</em></h1>
+      <Content className="landing-main">
+        <div className="landing-hero maintenance-screen">
+          <div className="brand landing-brand"><MaintenanceMark /> TALLY</div>
+          <div className="landing-hero-content">
+            <div className="eyebrow"><Wrench aria-hidden="true" /> Maintenance in progress</div>
+            <h1>{titlePrefix}{' '}<br /><em>Tally</em></h1>
+            <p>Tally is temporarily unavailable. Please check back soon.</p>
+          </div>
+        </div>
       </Content>
     </div>
   );
