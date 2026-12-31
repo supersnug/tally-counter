@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useState } from "react";
 import { BrowserRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { AppProviders } from "./app/AppProviders";
+import { MaintenanceGate } from "./features/maintenance/MaintenanceGate";
 
 const LandingPage = lazy(() => import("./pages/LandingPage").then((module) => ({ default: module.LandingPage })));
 const CountersPage = lazy(() => import("./pages/CountersPage").then((module) => ({ default: module.CountersPage })));
@@ -45,16 +46,20 @@ export default function App() {
   return (
     <AppProviders>
       <BrowserRouter basename={basePath}>
-        <Suspense fallback={<div className="route-loading" role="status">Loading Tally…</div>}>
-          <Routes>
-            <Route path="/" element={<RootPage theme={theme} />} />
-            <Route path="/embed" element={<EmbedRoute />} />
-            <Route path="/counters" element={<CountersPage {...themeProps} />} />
-            <Route path="/guide/*" element={<GuideRoute {...themeProps} />} />
-            <Route path="/developers/*" element={<DeveloperGuideRoute {...themeProps} />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </Suspense>
+        <MaintenanceGate>
+          {(cloudSyncAllowed) => (
+            <Suspense fallback={<div className="route-loading" role="status">Loading Tally…</div>}>
+              <Routes>
+                <Route path="/" element={<RootPage theme={theme} />} />
+                <Route path="/embed" element={<EmbedRoute />} />
+                <Route path="/counters" element={<CountersPage {...themeProps} cloudSyncAllowed={cloudSyncAllowed} />} />
+                <Route path="/guide/*" element={<GuideRoute {...themeProps} />} />
+                <Route path="/developers/*" element={<DeveloperGuideRoute {...themeProps} />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
+          )}
+        </MaintenanceGate>
       </BrowserRouter>
     </AppProviders>
   );

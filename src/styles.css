@@ -42,6 +42,34 @@
 .stats-modal {
   position: relative;
 }
+.maintenance-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.maintenance-banner {
+  padding: 12px 20px;
+  background: #fff1cf;
+  color: #482f11;
+  text-align: center;
+  font-weight: 700;
+}
+[data-theme="dark"] .maintenance-banner {
+  background: #49351d;
+  color: #fff1cf;
+}
+.modal.console-sign-in {
+  width: min(440px, calc(100% - 32px));
+  margin: auto;
+  border: 0;
+  color: inherit;
+}
+.console-sign-in::backdrop {
+  background: rgba(31, 30, 27, 0.58);
+  backdrop-filter: blur(7px);
+}
 .super-stat-normal > span {
   color: inherit !important;
   opacity: 0.65;

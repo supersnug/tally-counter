@@ -89,7 +89,7 @@ const folderParent = (value = "") => {
   return parts.slice(0, -1).join("/");
 };
 
-export function CountersPage({ theme, onThemeChange }) {
+export function CountersPage({ theme, onThemeChange, cloudSyncAllowed = true }) {
   const [counters, setCounters] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("tally-counters")) || [];
@@ -156,7 +156,7 @@ export function CountersPage({ theme, onThemeChange }) {
     if (!session && workspaceTab === "shared") setWorkspaceTab("mine");
   }, [session, workspaceTab]);
   const [authOpen, setAuthOpen] = useState(false);
-  const [syncReady, setSyncReady] = useState(false);
+  const [syncedUserId, setSyncedUserId] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState("Local only");
   const [syncConflict, setSyncConflict] = useState(null);
   const [authNotice, setAuthNotice] = useState("");
@@ -215,7 +215,7 @@ export function CountersPage({ theme, onThemeChange }) {
     if (!accountIsGone) return null;
     await supabase.auth.signOut({ scope: "local" });
     setSession(null);
-    setSyncReady(false);
+    setSyncedUserId(null);
     setSyncConflict(null);
     setSyncStatus("Local only");
     setAuthNotice(
@@ -301,11 +301,16 @@ export function CountersPage({ theme, onThemeChange }) {
   }, [session?.user?.id]);
   useEffect(() => {
     if (!supabase || !session) {
-      setSyncReady(false);
+      setSyncedUserId(null);
       setSyncConflict(null);
       setSyncStatus("Local only");
       return;
     }
+    if (syncedUserId === session.user.id) return;
+    setSyncedUserId(null);
+    setSyncConflict(null);
+    if (!cloudSyncAllowed) return;
+
     let cancelled = false;
     const loadCloud = async () => {
       setSyncStatus("Loading cloud data…");
@@ -384,6 +389,7 @@ export function CountersPage({ theme, onThemeChange }) {
             },
             { onConflict: "user_id" },
           );
+          if (cancelled) return;
           if (saveError) {
             if ((await validateRemoteUser()) !== false)
               setSyncStatus("Sync error");
@@ -410,22 +416,23 @@ export function CountersPage({ theme, onThemeChange }) {
           tally_super: superSettings,
           scripts,
         });
+        if (cancelled) return;
         if (saveError) {
           if ((await validateRemoteUser()) !== false)
             setSyncStatus("Sync error");
           return;
         }
       }
-      setSyncReady(true);
+      setSyncedUserId(session.user.id);
       setSyncStatus("Synced");
     };
     loadCloud();
     return () => {
       cancelled = true;
     };
-  }, [session?.user?.id]);
+  }, [session?.user?.id, cloudSyncAllowed, syncedUserId]);
   const resolveSyncConflict = (choice) => {
-    if (!syncConflict) return;
+    if (!session || !cloudSyncAllowed || !syncConflict) return;
     if (choice === "cloud") {
       setCounters(syncConflict.cloudCounters);
       if (syncConflict.cloudPreferences)
@@ -457,11 +464,11 @@ export function CountersPage({ theme, onThemeChange }) {
       setCounters(merged);
     }
     setSyncConflict(null);
-    setSyncReady(true);
+    setSyncedUserId(session.user.id);
     setSyncStatus("Saving…");
   };
   useEffect(() => {
-    if (!supabase || !session || !syncReady) return;
+    if (!supabase || !session || !cloudSyncAllowed || syncedUserId !== session.user.id) return;
     setSyncStatus("Saving…");
     const timer = setTimeout(async () => {
       const { error } = await supabase.from("user_data").upsert(
@@ -492,7 +499,8 @@ export function CountersPage({ theme, onThemeChange }) {
     superSettings,
     scripts,
     session?.user?.id,
-    syncReady,
+    cloudSyncAllowed,
+    syncedUserId,
   ]);
   const setValue = (id, requested, kind = "set") => {
     const counter = counters.find((c) => c.id === id);
@@ -729,6 +737,7 @@ export function CountersPage({ theme, onThemeChange }) {
 
       if (
         !session ||
+        !cloudSyncAllowed ||
         !supabaseUrl ||
         !supabasePublishableKey ||
         unloadFlushStarted.current
@@ -783,6 +792,7 @@ export function CountersPage({ theme, onThemeChange }) {
       window.removeEventListener("pagehide", pageHide);
     };
   }, [
+    cloudSyncAllowed,
     counters,
     preferences,
     runningScripts,
@@ -1166,8 +1176,8 @@ export function CountersPage({ theme, onThemeChange }) {
             onClick={() => setAuthOpen(true)}
             title={session?.user?.email || "Sign in"}
           >
-            {session ? <Cloud /> : <User />}
-            <span>{session ? syncStatus : "Sign in"}</span>
+            {session && cloudSyncAllowed ? <Cloud /> : <User />}
+            <span>{session ? (cloudSyncAllowed ? syncStatus : "Sync paused") : "Sign in"}</span>
           </button>
           <button className="header-tool" onClick={() => setMenu("trash")}>
             <Trash2 />{" "}
@@ -1327,7 +1337,7 @@ export function CountersPage({ theme, onThemeChange }) {
         />
         <div>
           <span>
-            {session
+            {session && cloudSyncAllowed
               ? "Saved on this device and synced to the cloud"
               : "Saved automatically on this device"}
           </span>
@@ -1539,7 +1549,8 @@ export function CountersPage({ theme, onThemeChange }) {
         <AuthModal
           session={session}
           configured={supabaseConfigured}
-          syncStatus={syncStatus}
+          syncStatus={cloudSyncAllowed ? syncStatus : "Sync paused"}
+          cloudSyncAllowed={cloudSyncAllowed}
           onDeleted={() => {
             setAuthOpen(false);
             setAuthNotice(
@@ -1549,7 +1560,7 @@ export function CountersPage({ theme, onThemeChange }) {
           onClose={() => setAuthOpen(false)}
         />
       )}
-      {syncConflict && (
+      {syncConflict && cloudSyncAllowed && (
         <SyncConflictModal
           deviceCount={syncConflict.deviceCounters.length}
           cloudCount={syncConflict.cloudCounters.length}
