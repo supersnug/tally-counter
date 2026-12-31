@@ -5190,6 +5190,7 @@ footer a:hover {
 }
 .backup-counter-selection label {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   color: #24231f;
@@ -5197,6 +5198,7 @@ footer a:hover {
   font-size: 12px;
 }
 .backup-counter-selection input {
+  width: auto;
   accent-color: #ef6a47;
 }
 .backup-counter-selection p {
@@ -5219,7 +5221,7 @@ footer a:hover {
   font-size: 11px;
   line-height: 1.6;
 }
-.backup-option-modal > .backup-customization-toggle {
+.backup-option-modal > .setting-toggle {
   width: 100%;
   height: auto;
   border: 1px solid #ded9cf;
@@ -5234,43 +5236,29 @@ footer a:hover {
   color: #24231f;
   cursor: pointer;
 }
-.backup-option-modal > .backup-customization-toggle > input {
-  position: absolute;
+.backup-option-modal > .setting-toggle > input {
   width: 1px;
   height: 1px;
-  opacity: 0;
-  pointer-events: none;
+  padding: 0;
+  border: 0;
 }
-.backup-option-modal > .backup-customization-toggle > i {
+.backup-option-modal > .setting-toggle > i {
   order: 2;
-}
-.backup-option-modal > .backup-customization-toggle > span {
-  order: 1;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.backup-option-modal > .backup-customization-toggle b {
-  font-size: 10px;
-}
-.backup-option-modal > .backup-customization-toggle small {
-  color: #888278;
-  font-size: 8px;
-  line-height: 1.4;
 }
 [data-theme="dark"] .backup-option-modal > p {
   color: #aaa59b;
 }
-[data-theme="dark"] .backup-option-modal > .backup-customization-toggle {
+[data-theme="dark"] .backup-option-modal > .setting-toggle {
   background: #30302b;
   border-color: #484740;
   color: #eeeae1;
 }
-.backup-option-modal
-  > .backup-customization-toggle
-  + .backup-customization-toggle {
+.backup-option-modal > .setting-toggle + .setting-toggle {
   margin-top: 8px;
+}
+.backup-option-modal .save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .counter-scripting-tab {
   min-height: 220px;
