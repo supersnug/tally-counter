@@ -182,7 +182,7 @@ export function CountersPageView({ view, cloudSyncAllowed }: CountersPageViewPro
               <Redo2 /> <span>Redo</span>
             </button>
           </>}
-          <button className="header-tool" onClick={() => setMenu("settings")}>
+          <button className="header-tool" aria-label="Settings" onClick={() => setMenu("settings")}>
             <Settings2 /> <span>Settings</span>
           </button>
           <button

@@ -33,6 +33,33 @@ test("opens the counters workspace from the landing page", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("styles counter export switches and actions in both themes", async ({ page }) => {
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize(theme === "dark" ? { width: 375, height: 812 } : { width: 1280, height: 720 });
+    await page.evaluate((value) => localStorage.setItem("tally-theme", value), theme);
+    await page.goto("/counters");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "App settings" });
+    await settings.getByRole("button", { name: "Backup & transfer" }).click();
+    await settings.getByRole("button", { name: "Export", exact: true }).first().click();
+
+    const dialog = page.getByRole("dialog", { name: "Select counters to export" });
+    await expect(dialog.locator(`xpath=ancestor::*[@data-theme="${theme}"]`).last()).toBeVisible();
+    const switches = dialog.locator(".setting-toggle");
+    await expect(switches).toHaveCount(2);
+    for (const toggle of await switches.all()) {
+      await expect(toggle).toHaveCSS("flex-direction", "row");
+      const track = toggle.locator("i");
+      await expect(track).toHaveCSS("width", "32px");
+      await expect(track).toHaveCSS("height", "18px");
+    }
+    const footer = dialog.locator(".modal-footer");
+    await expect(footer).toHaveCSS("justify-content", "flex-end");
+    await expect(footer.getByRole("button", { name: "Cancel" })).toHaveCSS("border-radius", "9px");
+    await expect(footer.getByRole("button", { name: "Export counters" })).toHaveCSS("border-radius", "9px");
+  }
+});
+
 test("creates, increments, and persists a counter", async ({ page }) => {
   await page.goto("/counters");
   await page.getByRole("button", { name: /new counter/i }).click();
